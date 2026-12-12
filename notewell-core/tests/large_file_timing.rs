@@ -24,8 +24,8 @@
 //!   log. `NOTEWELL_BENCH_WRAP=on|off` runs one wrap mode only; `NOTEWELL_BENCH_DIR` is where
 //!   the files go (the system temp folder by default; each file is deleted after its case).
 //!   The peak working set covers the whole process, so run one case per process to read it.
-//!   Unwrapped, a `json` file paints its highlighted 2 MB lines whole on every frame and runs
-//!   for hours: choose the cases with the variables above.
+//!   Unwrapped, a `json` file's 2 MB lines paint only the part in view (agg-gui's
+//!   `long_row.rs`), so that case takes seconds too; the 100 MB cases take longest.
 //!
 //! `cargo test -p notewell-core --release --test large_file_timing -- --ignored --nocapture`
 
