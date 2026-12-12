@@ -1,9 +1,10 @@
 //! One [`Spec`] per language for the table-driven code tokenizer in `clike.rs`: which comment
 //! prefixes, quotes, string forms and keywords each language has. [`super::spec_for`] picks
-//! one by [`crate::language::Language`].
+//! one by [`crate::language::Language`]. Each ends with `Spec::with_triggers`, which works out
+//! from it the bytes that stop the state-only fast path (`skip.rs`).
 
 use super::super::keywords::*;
-use super::Spec;
+use super::{Spec, Triggers};
 
 pub(super) const BASE: Spec = Spec {
     line_comments: &["//"],
@@ -33,7 +34,9 @@ pub(super) const BASE: Spec = Spec {
     posix_shell: false,
     here_strings: false,
     rust: false,
-};
+    triggers: Triggers::ALL,
+}
+.with_triggers();
 
 pub(super) const RUST: Spec = Spec {
     quotes: b"\"",
@@ -43,14 +46,16 @@ pub(super) const RUST: Spec = Spec {
     types: RUST_TYPES,
     rust: true,
     ..BASE
-};
+}
+.with_triggers();
 
 pub(super) const C: Spec = Spec {
     keywords: C_KEYWORDS,
     types: C_TYPES,
     preprocessor: true,
     ..BASE
-};
+}
+.with_triggers();
 
 pub(super) const CPP: Spec = Spec {
     keywords: CPP_KEYWORDS,
@@ -58,7 +63,8 @@ pub(super) const CPP: Spec = Spec {
     preprocessor: true,
     cpp_raw: true,
     ..BASE
-};
+}
+.with_triggers();
 
 pub(super) const CSHARP: Spec = Spec {
     keywords: CSHARP_KEYWORDS,
@@ -67,7 +73,8 @@ pub(super) const CSHARP: Spec = Spec {
     string_sigils: b"@$",
     csharp_raw: true,
     ..BASE
-};
+}
+.with_triggers();
 
 /// Java and Kotlin: `"""` text blocks.
 pub(super) const JAVA: Spec = Spec {
@@ -76,7 +83,8 @@ pub(super) const JAVA: Spec = Spec {
     decorators: true,
     triple_quotes: &["\"\"\""],
     ..BASE
-};
+}
+.with_triggers();
 
 pub(super) const JAVASCRIPT: Spec = Spec {
     quotes: b"\"'`",
@@ -85,7 +93,8 @@ pub(super) const JAVASCRIPT: Spec = Spec {
     decorators: true,
     regex: true,
     ..BASE
-};
+}
+.with_triggers();
 
 pub(super) const TYPESCRIPT: Spec = Spec {
     quotes: b"\"'`",
@@ -95,7 +104,8 @@ pub(super) const TYPESCRIPT: Spec = Spec {
     decorators: true,
     regex: true,
     ..BASE
-};
+}
+.with_triggers();
 
 pub(super) const PYTHON: Spec = Spec {
     line_comments: &["#"],
@@ -110,7 +120,8 @@ pub(super) const PYTHON: Spec = Spec {
     doc_continuation: false,
     decorators: true,
     ..BASE
-};
+}
+.with_triggers();
 
 pub(super) const GO: Spec = Spec {
     raw_quotes: b"`",
@@ -119,7 +130,8 @@ pub(super) const GO: Spec = Spec {
     types: GO_TYPES,
     capitalized_types: false,
     ..BASE
-};
+}
+.with_triggers();
 
 /// sh, bash and zsh, and the Makefiles and Dockerfiles detected as Shell: a backslash escapes
 /// the next char outside quotes too, and heredocs run to their terminator line.
@@ -137,7 +149,8 @@ pub(super) const SHELL: Spec = Spec {
     comment_at_word_start: true,
     posix_shell: true,
     ..BASE
-};
+}
+.with_triggers();
 
 /// PowerShell: the backtick is the escape (in `"…"` strings and outside them); `'…'` strings
 /// have none; `@"`/`@'` here-strings close at a line starting `"@`/`'@`.
@@ -158,7 +171,8 @@ pub(super) const POWERSHELL: Spec = Spec {
     comment_at_word_start: true,
     here_strings: true,
     ..BASE
-};
+}
+.with_triggers();
 
 pub(super) const SQL: Spec = Spec {
     line_comments: &["--"],
@@ -171,4 +185,5 @@ pub(super) const SQL: Spec = Spec {
     capitalized_types: false,
     doc_continuation: false,
     ..BASE
-};
+}
+.with_triggers();

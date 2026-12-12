@@ -18,7 +18,9 @@
 //! sink that keeps no spans (`Spans::state_only`), and they skip the work that only colours
 //! (keyword lookups, Markdown's inline markup, YAML, which carries no state), so the state it
 //! finds is the one [`highlight_line_from`] finds (`tests/highlighting_ends_in_code.rs` checks
-//! that for every language).
+//! that for every language). For code it first tries a byte scan that settles a line opening
+//! nothing without the tokenizer (`clike/skip.rs`): most lines of a source file, so a jump
+//! to the end of 100 MB of code walks its million lines in tens of milliseconds.
 //!
 //! [`highlight_line`] tokenizes a line with no context. Where a line could be the middle of a
 //! comment, it guesses from its look instead (a C-like line starting `*` or `*/`, an HTML line

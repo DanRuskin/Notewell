@@ -17,13 +17,21 @@
 //! a line whose trimmed start is `*` or `*/` is taken for a block-comment continuation
 //! instead.
 //!
+//! The state-only scan (`Spans::state_only`) first tries `clike/skip.rs`, which settles a line
+//! that starts in code and opens nothing (most lines of most code, a trailing `// note`
+//! included) with one pass over its bytes; the rest go through the tokenizer.
+//!
 //! Layout: this file holds [`Spec`] and the tokenizer loop; `clike/specs.rs` the table of
 //! every language; `clike/literals.rs` the literals with more than a quote and a close (Rust,
-//! Python, C++, C#, regex); `clike/shell.rs` the shell and PowerShell pieces.
+//! Python, C++, C#, regex); `clike/shell.rs` the shell and PowerShell pieces; `clike/skip.rs`
+//! the state-only fast path.
 
 mod literals;
 mod shell;
+mod skip;
 mod specs;
+
+use skip::Triggers;
 
 use super::state::{open_comment, open_string, quote_str, resume, LineState};
 use super::{
@@ -90,6 +98,19 @@ pub(super) struct Spec {
     here_strings: bool,
     /// Rust: raw and byte strings, lifetimes, `#[attributes]`.
     rust: bool,
+    /// The bytes that stop the state-only fast path (`clike/skip.rs`), worked out from the
+    /// fields above by [`Spec::with_triggers`]; [`Triggers::ALL`] (no fast path) until then.
+    triggers: Triggers,
+}
+
+impl Spec {
+    /// The spec with its [`triggers`](Spec::triggers) worked out from its other fields. Every
+    /// spec in `clike/specs.rs` ends with it, as a spec built with `..BASE` would otherwise
+    /// keep the table of the spec it copies.
+    const fn with_triggers(self) -> Spec {
+        let triggers = Triggers::of(&self);
+        Spec { triggers, ..self }
+    }
 }
 
 /// The spec for a code language, or `None` for languages with their own tokenizer.
@@ -123,6 +144,10 @@ pub(super) fn tokenize(
     let (i, state) = resume(line, state, out);
     if state != LineState::Code {
         return state;
+    }
+    // The state alone, for a line that opens nothing: no need to tokenize it.
+    if !out.records() && !guess && skip::ends_in_code(spec, line, i) {
+        return LineState::Code;
     }
     // A heredoc opened on this line starts on the next one, once this line is done.
     let mut heredoc = None;
