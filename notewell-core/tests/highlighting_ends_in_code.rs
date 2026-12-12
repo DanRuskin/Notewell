@@ -9,10 +9,22 @@
 //! The same texts, random edits of them and random text check the state-only scan the editor
 //! runs over the lines it does not paint (`next_state_from`, the highlighter's `next_state`):
 //! for every language, line by line, it must find the state `highlight_line_from` ends in.
+//!
+//! The snippets, repeated into documents of a few hundred lines, check the editor's colours
+//! after a jump to the end (Ctrl+End), which walks every line above the view through the
+//! state-only scan: in a `TextArea` with Notewell's highlighter they must paint exactly as in
+//! one whose walk highlights each line in full (agg-gui's default `next_state`), as a
+//! from-scratch highlight from the top would. So again after an edit at the top that opens a
+//! comment or string, and after the edit is taken out, for every language.
 
 use std::path::Path;
+use std::sync::Arc;
 
-use agg_gui::StatefulHighlighter;
+use agg_gui::widget::paint_subtree;
+use agg_gui::{
+    Color, Event, Font, Framebuffer, GfxCtx, Key, Modifiers, Size, StatefulHighlighter, TextArea,
+    Widget,
+};
 use notewell_core::highlight::{
     highlight_line_from, next_state_from, LineState, SyntaxHighlighter,
 };
@@ -481,6 +493,285 @@ fn the_state_only_scan_ends_where_highlighting_ends() {
             .collect();
         for lang in Language::ALL {
             assert_next_state_matches(lang, &format!("random text {n}"), &text);
+        }
+    }
+    // Random code-like lines: mostly words, numbers and operators, with a comment, quote or
+    // other opener now and then and a line comment at the end of many, so the scan's fast
+    // path (`clike/skip.rs`) settles many lines and the tokenizer the rest.
+    let words = [
+        "let", "x_1", "value", "3.5e-2", "0x1F", "1..2", "-", "+", "--", "-1", "=", "==", "(", ")",
+        "{", "}", "[", "]", ";", ",", ".", ":", "&", "|", "!", "?", "%", "^", "~", "*", "/", "<",
+        ">", "<<", "@a.b", "-eq", "é", "漢字", "\t", " ", " ", " ",
+    ];
+    let rare = [
+        "\"", "'", "`", "/*", "*/", "#", "#[", "r#\"", "$", "${#", "$'", "@\"", "\\", "<<EOF",
+        "\"\"\"", "'''", "R\"x(", "<#", "#>",
+    ];
+    let tails = [
+        "", "", " // note", " # note", " -- note", "// it's", "#it's", "--'",
+    ];
+    for n in 0..300 {
+        let mut text = String::new();
+        for _ in 0..rng.below(30) {
+            for _ in 0..rng.below(12) {
+                let piece = if rng.below(8) == 0 {
+                    rare[rng.below(rare.len())]
+                } else {
+                    words[rng.below(words.len())]
+                };
+                text.push_str(piece);
+                if rng.below(2) == 0 {
+                    text.push(' ');
+                }
+            }
+            text.push_str(tails[rng.below(tails.len())]);
+            text.push('\n');
+        }
+        for lang in Language::ALL {
+            assert_next_state_matches(lang, &format!("random code {n}"), &text);
+        }
+    }
+}
+
+/// The reference for the editor's jump: Notewell's highlighter with agg-gui's default
+/// `next_state`, which highlights the line in full and drops its spans, so every line the
+/// area walks past is carried as a highlight from the top carries it.
+struct FullScan(SyntaxHighlighter);
+
+impl StatefulHighlighter for FullScan {
+    type State = LineState;
+
+    fn highlight_line(
+        &self,
+        line: &str,
+        state_in: &LineState,
+    ) -> (Vec<(usize, usize, Color)>, LineState) {
+        self.0.highlight_line(line, state_in)
+    }
+}
+
+const JUMP_FONT: &[u8] = include_bytes!("../assets/fonts/CascadiaCode.ttf");
+const JUMP_SIZE: Size = Size {
+    width: 360.0,
+    height: 200.0,
+};
+
+/// A frameless, unwrapped editor area over `text` with the caret at the start, as the editor
+/// opens a file, highlighted by `highlighter`.
+fn jump_area(font: &Arc<Font>, text: &str, highlighter: impl StatefulHighlighter) -> TextArea {
+    let history = TextArea::new(Arc::clone(font))
+        .with_text(text.to_owned())
+        .history();
+    let area = TextArea::new(Arc::clone(font))
+        .with_history(history)
+        .with_font_size(10.0)
+        .with_word_wrap(false)
+        .with_frame(false)
+        .with_autocorrect(false)
+        .with_stateful_highlighter(highlighter);
+    {
+        let state = area.edit_state();
+        let mut st = state.borrow_mut();
+        st.cursor = 0;
+        st.anchor = 0;
+    }
+    area
+}
+
+/// The same document in an area with Notewell's highlighter and in one with the full-scan
+/// reference, driven by the same keys.
+struct JumpPair {
+    fast: TextArea,
+    full: TextArea,
+    fb: Framebuffer,
+    name: String,
+}
+
+impl JumpPair {
+    fn new(lang: Language, name: &str, text: &str) -> JumpPair {
+        JumpPair::with(SyntaxHighlighter::new(lang), lang, name, text)
+    }
+
+    /// The pair with `fast` in place of Notewell's highlighter.
+    fn with(fast: impl StatefulHighlighter, lang: Language, name: &str, text: &str) -> JumpPair {
+        let font = Arc::new(Font::from_slice(JUMP_FONT).expect("bundled font"));
+        let mut pair = JumpPair {
+            fast: jump_area(&font, text, fast),
+            full: jump_area(&font, text, FullScan(SyntaxHighlighter::new(lang))),
+            fb: Framebuffer::new(JUMP_SIZE.width as u32, JUMP_SIZE.height as u32),
+            name: format!("{name} as {lang:?}"),
+        };
+        pair.frame("opening");
+        pair
+    }
+
+    /// `key` to both areas, with the platform's command modifier when `command`.
+    fn key(&mut self, key: Key, command: bool) {
+        let mac = agg_gui::current_platform() == agg_gui::Platform::MacOS;
+        let modifiers = Modifiers {
+            ctrl: command && !mac,
+            meta: command && mac,
+            ..Modifiers::default()
+        };
+        for area in [&mut self.fast, &mut self.full] {
+            area.on_event(&Event::KeyDown {
+                key: key.clone(),
+                modifiers,
+            });
+        }
+    }
+
+    /// A frame of `area` on a cleared framebuffer (the frameless area paints no background).
+    fn paint(area: &mut TextArea, fb: &mut Framebuffer) -> Vec<u8> {
+        fb.pixels_mut().fill(0);
+        area.layout(JUMP_SIZE);
+        let mut ctx = GfxCtx::new(fb);
+        paint_subtree(area, &mut ctx);
+        fb.pixels().to_vec()
+    }
+
+    /// A frame of each area: `(fast, full)` pixels.
+    fn frames(&mut self) -> (Vec<u8>, Vec<u8>) {
+        let fast = Self::paint(&mut self.fast, &mut self.fb);
+        let full = Self::paint(&mut self.full, &mut self.fb);
+        (fast, full)
+    }
+
+    /// A frame of both areas, which must hold the same text and paint the same pixels; returns
+    /// the reference's pixels.
+    fn frame(&mut self, after: &str) -> Vec<u8> {
+        let (fast, full) = self.frames();
+        let text = |a: &TextArea| a.edit_state().borrow().text.clone();
+        assert_eq!(text(&self.fast), text(&self.full), "{}", self.name);
+        assert!(
+            fast == full,
+            "{}: after {after}, the editor's colours differ from a full highlight",
+            self.name
+        );
+        full
+    }
+}
+
+#[test]
+fn colours_after_a_jump_to_the_end_equal_a_full_highlight() {
+    agg_gui::ui_thread::mark_current_thread_as_ui_thread_with_own_queue();
+    // Openers typed at the top, one at a time, each taken out again before the next.
+    let edits = [
+        "/*",
+        "\"",
+        "'",
+        "`",
+        "\"\"\"",
+        "'''",
+        "<!--",
+        "<#",
+        "@\"",
+        "r#\"",
+        "R\"x(",
+        "<<EOF",
+        "```",
+        "<script>",
+        "<![CDATA[",
+        "$'",
+        "{\"a\": \"",
+    ];
+    for (lang, name, snippet) in SNIPPETS {
+        let mut text = String::new();
+        while text.lines().count() < 400 {
+            text.push_str(snippet);
+        }
+        let mut pair = JumpPair::new(lang, name, &text);
+        pair.key(Key::End, true);
+        let end = pair.frame("Ctrl+End");
+        for edit in edits {
+            pair.key(Key::Home, true);
+            for c in edit.chars() {
+                pair.key(Key::Char(c), false);
+            }
+            pair.frame(&format!("typing {edit:?} at the top"));
+            pair.key(Key::End, true);
+            pair.frame(&format!("{edit:?} at the top, Ctrl+End"));
+            pair.key(Key::Home, true);
+            for _ in edit.chars() {
+                pair.key(Key::Delete, false);
+            }
+            pair.key(Key::End, true);
+            let back = pair.frame(&format!("{edit:?} taken out, Ctrl+End"));
+            assert!(
+                back == end,
+                "{name}: {edit:?} taken out leaves other colours"
+            );
+        }
+    }
+}
+
+/// A state-only scan that forgets every construct a line leaves open.
+struct ForgetsState(SyntaxHighlighter);
+
+impl StatefulHighlighter for ForgetsState {
+    type State = LineState;
+
+    fn highlight_line(
+        &self,
+        line: &str,
+        state_in: &LineState,
+    ) -> (Vec<(usize, usize, Color)>, LineState) {
+        self.0.highlight_line(line, state_in)
+    }
+
+    fn next_state(&self, _: &str, _: &LineState) -> LineState {
+        LineState::Code
+    }
+}
+
+/// The comparison above sees a wrong walk: a scan that loses the state of a Rust comment
+/// opened at the top, and left open to the end, paints the end in other colours.
+#[test]
+fn a_walk_that_loses_the_state_paints_other_colours_at_the_end() {
+    agg_gui::ui_thread::mark_current_thread_as_ui_thread_with_own_queue();
+    let mut text = String::from("/* opened at the top, never closed\n");
+    while text.lines().count() < 400 {
+        text.push_str(RUST);
+    }
+    let lang = Language::Rust;
+    let mut pair = JumpPair::with(ForgetsState(SyntaxHighlighter::new(lang)), lang, "", &text);
+    pair.key(Key::End, true);
+    let (fast, full) = pair.frames();
+    assert!(fast != full, "the comparison misses a lost state");
+}
+
+/// Lines built so that a byte the scan's fast path (`clike/skip.rs`) failed to stop at would
+/// hide an opener behind what looks like a line comment: a `//` or `#` that the tokenizer
+/// takes as part of an escape, a variable, an attribute, a char literal or an include, with a
+/// comment or string opened after it.
+#[test]
+fn the_state_only_scan_agrees_on_lines_built_to_trip_its_fast_path() {
+    let lines = [
+        "echo \\# 'open",
+        "echo \\#x 'open",
+        "Write-Host `# 'open",
+        "echo ${#arr[@]} 'open",
+        "echo $# 'open",
+        "$x = ${#} 'open",
+        "#include <a//b> /* open",
+        "#include <a#b> 'open",
+        "#[a(b//c)] /* open",
+        "#![a(b//c)] /* open",
+        "let c = '//' /* open",
+        "let c = '#' /* open",
+        "let s = r#\"a//b\"# /* open",
+        "x = a / b // c /* d",
+        "x = /a//b/ + 1 /* open",
+        "@a//b /* open",
+        "@'// open",
+        "-x // c -- d /* open",
+        "SELECT 1e-5--3 'open",
+        "a-- 'open",
+    ];
+    for line in lines {
+        for lang in Language::ALL {
+            assert_next_state_matches(lang, line, line);
+            assert_next_state_matches(lang, line, &format!("{line}\nnext"));
         }
     }
 }
