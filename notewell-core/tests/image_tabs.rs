@@ -325,11 +325,17 @@ fn an_svg_is_text_with_a_rendering_and_saves_byte_for_byte() {
     let picture = doc.shown_picture().expect("svg").expect("renders");
     assert_eq!((picture.size.width, picture.size.height), (20.0, 10.0));
     assert_eq!(&picture.rgba[..4], &[255, 0, 0, 255]);
+    let before = p.file_stamp(Path::new("/d/box.svg"));
     ws.save_active(&p).expect("saves");
+    assert_ne!(
+        p.file_stamp(Path::new("/d/box.svg")),
+        before,
+        "the save wrote the file"
+    );
     assert_eq!(
         p.file("/d/box.svg").expect("file"),
         SVG.as_bytes(),
-        "byte for byte"
+        "byte for byte, its mixed line endings too"
     );
     // Its source edits and saves as text, and the rendering follows the text.
     ws.set_markdown_view(notewell_core::MarkdownView::Source);
@@ -339,6 +345,11 @@ fn an_svg_is_text_with_a_rendering_and_saves_byte_for_byte() {
     let picture = doc.shown_picture().expect("svg").expect("renders");
     assert_eq!(&picture.rgba[..4], &[0, 0, 255, 255]);
     assert!(doc.is_dirty());
+    // An edited SVG is saved as any edited text file is: its line endings become the
+    // document's one ending (the file's mix of LF and CRLF is not kept around an edit).
+    ws.save_active(&p).expect("saves");
+    let saved = String::from_utf8(p.file("/d/box.svg").expect("file")).expect("UTF-8");
+    assert_eq!(saved, SVG.replace("red", "blue").replace("\r\n", "\n"));
 }
 
 /// Save As decides again whether the document is an SVG, by its new name: an SVG saved as

@@ -12,8 +12,9 @@
 //! document into a picture. A reload keeps the viewer's zoom and pan.
 //!
 //! **An SVG** (`image_format::looks_like_svg` of the text as loaded or reloaded) is an ordinary
-//! text document, edited and saved as text, so an unedited save still writes its bytes back
-//! exactly. It also has an [`SvgPicture`], which the Rendered view shows; the document's view
+//! text document, edited and saved as text: an unedited save writes its bytes back exactly,
+//! and an edited one is saved as any edited text file is, so a file mixing LF and CRLF comes
+//! back with the document's one line ending (`document/saved.rs`). It also has an [`SvgPicture`], which the Rendered view shows; the document's view
 //! switch (`markdown_view`, shared with Markdown) picks Rendered or Source. A Markdown file
 //! is never an SVG: it has its own Rendered view.
 

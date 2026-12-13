@@ -240,7 +240,7 @@ fn find_go_to_line_and_save_do_nothing_to_a_picture() {
     let bytes = h.platform.file("/pics/small.png");
     let stamp = h.platform.file_stamp(Path::new("/pics/small.png"));
     h.command_key(Key::Char('f'), false);
-    assert!(!h.state.find_open() || !h.has("find-bar"), "no find bar");
+    assert!(!h.state.find_open(), "no find bar");
     assert!(
         h.state.message().contains("picture"),
         "{}",
