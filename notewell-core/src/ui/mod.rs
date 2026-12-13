@@ -114,6 +114,9 @@ pub fn build_app_with(state: AppState, overlays: Vec<Box<dyn Widget>>) -> App {
 
 /// The root widget (see the module header).
 pub fn build_root(state: &AppState) -> Box<dyn Widget> {
+    // Keep overflowing documents discoverable without hovering, in both shells.
+    agg_gui::set_scroll_visibility(agg_gui::ScrollBarVisibility::AlwaysVisible);
+    agg_gui::set_scroll_style(agg_gui::ScrollBarStyle::solid());
     let column = FlexColumn::new()
         .with_gap(0.0)
         .with_panel_bg()
