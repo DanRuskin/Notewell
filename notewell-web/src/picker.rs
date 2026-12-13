@@ -13,9 +13,16 @@
 //! A file over [`MAX_PICKED_FILE_BYTES`] is not read: the browser says so in an alert, as the
 //! status bar is out of reach here.
 //!
+//! The page has one picker: an `<input type=file>` and its change handler, made on the first
+//! Open and kept for the page's life ([`PICKER`]). A handler made per Open would be freed only
+//! when it ran, and a cancelled picker never runs it (browsers do not agree on telling a page
+//! about a cancel), so each cancel would leak one. The input's value is cleared before every
+//! Open, so choosing the same file again still counts as a change.
+//!
 //! The picker must be shown while the browser still counts the click or key as the user's
 //! (transient activation); the Open button and Ctrl+O run inside that window.
 
+use std::cell::RefCell;
 use std::rc::Rc;
 
 use agg_gui_web_shell::web_sys;
@@ -29,35 +36,63 @@ use wasm_bindgen_futures::JsFuture;
 /// the most a tab can hold with room to spare.
 pub const MAX_PICKED_FILE_BYTES: f64 = 256.0 * 1024.0 * 1024.0;
 
+/// The page's one file picker (see the module header).
+struct Picker {
+    input: web_sys::HtmlInputElement,
+    /// Kept so the input's change handler lives as long as the input.
+    _on_change: Closure<dyn FnMut(web_sys::Event)>,
+}
+
+thread_local! {
+    /// The picker, made on the first Open.
+    static PICKER: RefCell<Option<Picker>> = const { RefCell::new(None) };
+}
+
 /// Show the browser's file picker (see the module header); the chosen files are kept in
-/// `files`. Nothing happens when the page has no document to make the picker in.
+/// `files` (the platform's, the same on every call). Nothing happens when the page has no
+/// document to make the picker in.
 pub fn open_file_picker(files: Rc<MemoryPlatform>) {
-    let Some(document) = web_sys::window().and_then(|w| w.document()) else {
-        return;
-    };
+    let input = PICKER.with(|cell| {
+        let mut picker = cell.borrow_mut();
+        if picker.is_none() {
+            *picker = make_picker(files);
+        }
+        picker.as_ref().map(|picker| picker.input.clone())
+    });
+    if let Some(input) = input {
+        input.set_value("");
+        input.click();
+    }
+}
+
+/// The input and its change handler, which reads what was chosen into `files`.
+fn make_picker(files: Rc<MemoryPlatform>) -> Option<Picker> {
+    let document = web_sys::window().and_then(|w| w.document())?;
     let Ok(input) = document
         .create_element("input")
         .map_err(drop)
         .and_then(|e| e.dyn_into::<web_sys::HtmlInputElement>().map_err(drop))
     else {
         warn("notewell: the browser could not make a file picker");
-        return;
+        return None;
     };
     input.set_type("file");
     input.set_multiple(true);
     let chosen = input.clone();
-    // Freed once it has run; a picker the user cancels never fires it.
-    let on_change = Closure::once_into_js(move |_event: web_sys::Event| {
+    let on_change = Closure::<dyn FnMut(web_sys::Event)>::new(move |_event: web_sys::Event| {
         let Some(list) = chosen.files() else {
             return;
         };
         let picked: Vec<web_sys::File> = (0..list.length()).filter_map(|i| list.get(i)).collect();
         if !picked.is_empty() {
-            wasm_bindgen_futures::spawn_local(read_and_open(picked, files));
+            wasm_bindgen_futures::spawn_local(read_and_open(picked, Rc::clone(&files)));
         }
     });
-    input.set_onchange(Some(on_change.unchecked_ref()));
-    input.click();
+    input.set_onchange(Some(on_change.as_ref().unchecked_ref()));
+    Some(Picker {
+        input,
+        _on_change: on_change,
+    })
 }
 
 /// Read every chosen file, then keep them all in `files` and hand their paths to the app
