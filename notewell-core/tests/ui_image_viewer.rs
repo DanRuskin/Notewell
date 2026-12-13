@@ -328,6 +328,58 @@ fn dropped_files_open_in_their_tabs() {
     assert_eq!(texts, ["first", "second"]);
 }
 
+/// The browser build keeps a dropped file in memory only while a tab shows it: closing its last
+/// tab lets it go (and out of the recent files, where it could no longer open), and an edited
+/// file saved there stays while its tab is open. Files that were not dropped are never touched.
+#[test]
+fn a_dropped_file_is_let_go_when_its_tab_closes() {
+    let mut h = harness();
+    let files = vec![
+        DroppedFileData::new("keep.txt", b"text".to_vec()),
+        DroppedFileData::new("pic.png", halves(10, 10, RED, RED)),
+    ];
+    h.app.on_file_data_dropped(400.0, 300.0, files);
+    h.settle();
+    let index_of = |h: &Harness, path: &str| {
+        let ws = h.state.workspace().borrow();
+        ws.find(&*h.platform, Path::new(path)).expect("open")
+    };
+    // The text, edited and saved in memory, stays while its tab is open.
+    let text = index_of(&h, "/dropped/keep.txt");
+    h.state.activate(text);
+    h.settle();
+    h.append_to_active(" edited");
+    h.command_key(Key::Char('s'), false);
+    assert_eq!(
+        h.platform.file("/dropped/keep.txt"),
+        Some(b"text edited".to_vec())
+    );
+    let picture = index_of(&h, "/dropped/pic.png");
+    h.state.close_tab(picture);
+    h.settle();
+    assert_eq!(h.platform.file("/dropped/pic.png"), None, "let go");
+    assert!(h.platform.file("/dropped/keep.txt").is_some(), "still open");
+    h.open(&["/pics/small.png"]);
+    let text = index_of(&h, "/dropped/keep.txt");
+    h.state.close_tab(text);
+    h.settle();
+    assert_eq!(h.platform.file("/dropped/keep.txt"), None);
+    h.command_key(Key::Char('w'), false);
+    assert!(
+        h.platform.file("/pics/small.png").is_some(),
+        "not a dropped file"
+    );
+    let recent = h.state.workspace().borrow().recent_files().to_vec();
+    assert!(
+        recent.iter().all(|p| !p.starts_with("/dropped")),
+        "{recent:?}"
+    );
+    assert!(
+        recent.iter().any(|p| p.ends_with("small.png")),
+        "{recent:?}"
+    );
+}
+
 #[test]
 fn a_misnamed_file_says_so() {
     let mut h = harness();

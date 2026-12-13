@@ -13,11 +13,13 @@
 //!   from there by the browser. Pictures anywhere else, and web pictures a document links to,
 //!   are not fetched;
 //! - **dialogs** — the browser has no file system to pick from: Open files shows the
-//!   browser's file picker and opens what it chooses as a drop would ([`picker`]), Open folder
+//!   browser's file picker and opens what it chooses as a drop would ([`picker`], files up
+//!   to 256 MB), Open folder
 //!   goes back to `/notewell`, and Save As picks nothing;
 //! - **dropped and picked files** — a page sees their names and bytes, never a path, so
 //!   [`Platform::import_file`] keeps each in the memory tree under `/dropped`, from where it
-//!   opens like any other file (a picture in the image viewer);
+//!   opens like any other file (a picture in the image viewer), until its last tab closes
+//!   ([`Platform::release_imported_files`]);
 //! - **session** — `localStorage` under [`SESSION_KEY`];
 //! - **title** — `document.title`.
 //!
@@ -69,7 +71,8 @@ const AUTOSAVE_EVERY: Duration = Duration::from_secs(5);
 
 /// The browser platform (see the module header).
 pub struct WebPlatform {
-    files: MemoryPlatform,
+    /// Shared with the file picker, which keeps the files it reads here (`picker.rs`).
+    files: Rc<MemoryPlatform>,
     storage: LocalStorageSettings,
 }
 
@@ -92,12 +95,16 @@ impl Platform for WebPlatform {
 
     fn pick_open_files(&self) -> Vec<PathBuf> {
         // The picker answers later, through the app's drop handling (see `picker.rs`).
-        picker::open_file_picker();
+        picker::open_file_picker(Rc::clone(&self.files));
         Vec::new()
     }
 
     fn import_file(&self, name: &str, bytes: Vec<u8>) -> io::Result<PathBuf> {
         self.files.import_file(name, bytes)
+    }
+
+    fn release_imported_files(&self, in_use: &dyn Fn(&Path) -> bool) -> Vec<PathBuf> {
+        self.files.release_imported_files(in_use)
     }
 
     fn pick_folder(&self) -> Option<PathBuf> {
@@ -144,7 +151,7 @@ pub fn main() -> Result<(), JsValue> {
     start(config, |init| {
         let fonts = install_theme_and_fonts(init.device_scale()).map_err(WebShellError::app)?;
         let platform = Rc::new(WebPlatform {
-            files: demo_platform(),
+            files: Rc::new(demo_platform()),
             storage: LocalStorageSettings::new(SESSION_KEY),
         });
         let first_visit = platform.load_session().is_none();

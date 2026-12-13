@@ -24,6 +24,10 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::io;
 use std::path::{Component, Path, PathBuf};
 
+mod dropped;
+
+pub use dropped::{dropped_file_name, numbered_file_name, DROPPED_FOLDER};
+
 /// One entry of a folder listing.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DirEntry {
@@ -158,36 +162,12 @@ pub trait Platform {
             format!("{name} arrived without a path, which this platform cannot open"),
         ))
     }
-}
-
-/// The folder of a [`MemoryPlatform`] that holds the files dropped or picked in the browser
-/// ([`Platform::import_file`]).
-pub const DROPPED_FOLDER: &str = "/dropped";
-
-/// The file name a dropped file is kept under: the last component of `name` (a browser gives
-/// a bare name, but nothing makes it), or `dropped file` when that is empty or a dot name.
-pub fn dropped_file_name(name: &str) -> String {
-    let last = name.rsplit(['/', '\\']).next().unwrap_or("").trim();
-    if last.is_empty() || last == "." || last == ".." {
-        "dropped file".to_owned()
-    } else {
-        last.to_owned()
-    }
-}
-
-/// `name` as the `n`th of a run of files of that name: `name` itself for 1, then
-/// `notes (2).md`, `notes (3).md`... (the number goes before the last extension; a name with
-/// none, or a dot file, takes it at the end: `.bashrc (2)`).
-pub fn numbered_file_name(name: &str, n: usize) -> String {
-    if n <= 1 {
-        return name.to_owned();
-    }
-    let path = Path::new(name);
-    match (path.file_stem(), path.extension()) {
-        (Some(stem), Some(ext)) => {
-            format!("{} ({n}).{}", stem.to_string_lossy(), ext.to_string_lossy())
-        }
-        _ => format!("{name} ({n})"),
+    /// Let go of the files [`Self::import_file`] kept that `in_use` says no tab shows any more,
+    /// returning their paths, so a browser tab does not hold every file ever dropped on it.
+    /// The default kept none, so has none to let go.
+    fn release_imported_files(&self, in_use: &dyn Fn(&Path) -> bool) -> Vec<PathBuf> {
+        let _ = in_use;
+        Vec::new()
     }
 }
 
@@ -458,22 +438,11 @@ impl Platform for MemoryPlatform {
     }
 
     fn import_file(&self, name: &str, bytes: Vec<u8>) -> io::Result<PathBuf> {
-        let name = dropped_file_name(name);
-        for n in 1.. {
-            let path = PathBuf::from(format!("{DROPPED_FOLDER}/{}", numbered_file_name(&name, n)));
-            let key = memory_key(&path);
-            let kept_is_same = self.files.borrow().get(&key).map(|kept| *kept == bytes);
-            match kept_is_same {
-                Some(true) => return Ok(path),
-                Some(false) => {}
-                None if self.is_dir(&key) => {}
-                None => {
-                    self.insert_file(&path, bytes);
-                    return Ok(path);
-                }
-            }
-        }
-        Err(io::Error::other(format!("no free name for {name}")))
+        self.import_dropped(name, bytes)
+    }
+
+    fn release_imported_files(&self, in_use: &dyn Fn(&Path) -> bool) -> Vec<PathBuf> {
+        self.release_dropped(in_use)
     }
 
     fn write_file(&self, path: &Path, bytes: &[u8]) -> io::Result<()> {

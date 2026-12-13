@@ -491,7 +491,23 @@ impl AppState {
                 }
             }
         }
+        self.release_imported_files();
         changed();
+    }
+
+    /// Let the platform go of dropped files no tab shows any more (in the browser they live in
+    /// memory, `Platform::release_imported_files`), and forget them as recent files, since
+    /// they can no longer open. Every close ends in [`Self::run_close_queue`], which calls this.
+    fn release_imported_files(&self) {
+        let released = {
+            let ws = self.workspace.borrow();
+            let in_use = |path: &Path| ws.documents().iter().any(|d| d.path() == Some(path));
+            self.platform.release_imported_files(&in_use)
+        };
+        let mut ws = self.workspace.borrow_mut();
+        for path in released {
+            ws.forget_recent(&*self.platform, &path);
+        }
     }
 
     /// The sheet's Save: save the tab (asking for a name if untitled), close it, go on.
