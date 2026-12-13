@@ -15,8 +15,9 @@
 //! one pixel of the screen, as photo viewers do, whatever the display's scaling. An
 //! [`ImageView`] either follows the viewport (*fit*: the whole picture, centred, as large as
 //! fits but never past 100%, so a small icon is not blown up) or holds a zoom and the picture
-//! point at the viewport's centre. Zooming or panning a fitted view makes it explicit; the `0`
-//! key and Ctrl+0 go back to fit.
+//! point at the viewport's centre. Zooming a fitted view makes it explicit, as does panning one
+//! whose picture is too long to fit even at [`MIN_ZOOM`]; the `0` key and Ctrl+0 go back to
+//! fit.
 //!
 //! The centre is kept where the picture covers the viewport: along an axis where the picture is
 //! larger than the viewport it cannot be dragged past its edge, and along one where it is
@@ -254,10 +255,21 @@ impl ImageView {
     }
 
     /// The view after the pointer dragged the picture by `(dx, dy)` logical units (x right,
-    /// y up). A fitted view shows the whole picture, so it does not move.
+    /// y up). A fitted view shows the whole picture, so it does not move, unless the picture
+    /// is so long that even [`MIN_ZOOM`] shows it larger than the viewport: then the drag holds
+    /// that zoom and pans, so its ends can be reached.
     pub fn panned(&self, dx: f64, dy: f64, picture: PictureSize, viewport: Viewport) -> ImageView {
-        let Some(zoom) = self.zoom else {
-            return *self;
+        let zoom = match self.zoom {
+            Some(zoom) => zoom,
+            None => {
+                let shown = self.placed(picture, viewport);
+                let overflows =
+                    shown.width > viewport.width + 1e-9 || shown.height > viewport.height + 1e-9;
+                if !overflows {
+                    return *self;
+                }
+                ImageView::fit_zoom(picture, viewport)
+            }
         };
         let s = zoom / viewport.scale;
         let [cx, cy] = self.shown_center(picture, viewport);
@@ -392,6 +404,33 @@ mod tests {
             "64x32 on screen still fits: centred"
         );
         assert_eq!(held.panned(100.0, 0.0, icon, tab()).center, [16.0, 8.0]);
+    }
+
+    /// A picture so long that even the smallest zoom shows it wider than the tab still "fits"
+    /// at that zoom, and a drag or an arrow key pans it there, so both its ends can be seen.
+    #[test]
+    fn a_picture_too_long_to_fit_pans_from_its_fitted_view() {
+        let strip = PictureSize::new(200_000.0, 50.0);
+        let fitted = ImageView::fit();
+        assert!(close(fitted.zoom(strip, tab()), MIN_ZOOM));
+        let shown = fitted.placed(strip, tab());
+        assert!(shown.width > tab().width, "wider than the tab even at 1%");
+        let moved = fitted.panned(-500.0, 0.0, strip, tab());
+        assert_eq!(moved.zoom, Some(MIN_ZOOM), "the zoom it was at, now held");
+        assert!(
+            close(moved.center[0], 100_000.0 + 50_000.0),
+            "{:?}",
+            moved.center
+        );
+        let right_end = fitted.panned(-1e9, 0.0, strip, tab()).placed(strip, tab());
+        assert!(
+            (right_end.x + right_end.width - tab().width).abs() <= 1.0,
+            "{right_end:?}"
+        );
+        let left_end = fitted.panned(1e9, 0.0, strip, tab()).placed(strip, tab());
+        assert!(left_end.x.abs() <= 1.0, "{left_end:?}");
+        // Across the strip, where it fits, it stays centred.
+        assert!(close(moved.center[1], 25.0));
     }
 
     #[test]
