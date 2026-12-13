@@ -27,9 +27,9 @@ keywords = ["notepad", "editor", "markdown", "agg-gui", "wasm"]
 categories = ["gui", "text-editors", "wasm"]
 
 [workspace.dependencies]
-agg-gui = "0.8"
-agg-gui-shell = "0.10"
-agg-gui-web-shell = "0.9"
+agg-gui = "0.9"
+agg-gui-shell = "0.11"
+agg-gui-web-shell = "0.10"
 # `Instant` that works on wasm32 (std's panics there); a re-export of std natively.
 web-time = "1"
 serde = { version = "1", features = ["derive"] }
