@@ -31,6 +31,20 @@ fn noisy_png(w: u32, h: u32) -> Vec<u8> {
     agg_gui::encode_png_rgba_at_density(&pixels, w, h, 1).expect("encodes")
 }
 
+/// A GIF of `frames` 1×1 frames on a `w`×`h` screen: a few bytes a frame, while decoding
+/// composites each one onto the whole screen (`w * h * 4` bytes).
+fn tiny_frames_gif(w: u16, h: u16, frames: usize) -> Vec<u8> {
+    let mut bytes = b"GIF89a".to_vec();
+    bytes.extend_from_slice(&w.to_le_bytes());
+    bytes.extend_from_slice(&h.to_le_bytes());
+    bytes.extend_from_slice(&[0x80, 0, 0, 0, 0, 0, 255, 255, 255]);
+    for _ in 0..frames {
+        bytes.extend_from_slice(&[0x2c, 0, 0, 0, 0, 1, 0, 1, 0, 0, 2, 2, 0x44, 0x01, 0]);
+    }
+    bytes.push(0x3b);
+    bytes
+}
+
 const SVG: &str = "<?xml version=\"1.0\"?>\n<!-- a red box -->\n\
                    <svg xmlns=\"http://www.w3.org/2000/svg\" width=\"20\" height=\"10\">\r\n\
                    <rect width=\"20\" height=\"10\" fill=\"red\"/>\n</svg>\n";
@@ -64,6 +78,34 @@ fn a_picture_opens_as_a_picture_whatever_its_name() {
         assert_eq!(doc.text(), "", "no text is made of a picture");
         assert!(!doc.is_dirty());
     }
+}
+
+/// A picture whose decoded pixels would be over agg-gui's decode budget is not decoded: its tab
+/// says why. An animated GIF decodes its first frame only, the one the tab shows.
+#[test]
+fn a_picture_too_big_to_decode_says_so() {
+    let bomb = tiny_frames_gif(12000, 12000, 1);
+    assert_eq!(bomb.len(), 35, "576 MB of RGBA claimed in 35 bytes");
+    let p = MemoryPlatform::new()
+        .with_file("/d/bomb.gif", bomb)
+        .with_file("/d/long.gif", tiny_frames_gif(1000, 1000, 300));
+    let mut ws = workspace();
+    let i = open(&mut ws, &p, "/d/bomb.gif");
+    let doc = ws.document(i).expect("open");
+    assert_eq!(doc.image().map(|im| im.format()), Some(ImageFormat::Gif));
+    let err = doc
+        .shown_picture()
+        .expect("a picture")
+        .expect_err("refused");
+    assert!(err.contains("too large"), "{err}");
+    let i = open(&mut ws, &p, "/d/long.gif");
+    let picture = ws
+        .document(i)
+        .and_then(|d| d.shown_picture())
+        .expect("a picture");
+    let picture = picture.expect("its first frame");
+    assert_eq!((picture.width, picture.height), (1000, 1000));
+    assert_eq!(picture.rgba.len(), 1000 * 1000 * 4, "one frame is kept");
 }
 
 #[test]

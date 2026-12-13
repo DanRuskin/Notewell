@@ -11,9 +11,12 @@
 //!   changing on disk under a tab in the background is decoded when the user looks at it, so
 //!   typing in another tab never waits for a decode. The decoded copy is the picture's RGBA,
 //!   4 bytes a pixel (96 MB for 6000×4000), in an `Arc` the GPU backend keys its texture on, so
-//!   it is uploaded once however often it is painted. The decoder refuses a picture larger than
-//!   its 512 MiB allocation limit (about 11 500 pixels square) with an error the tab shows.
-//!   An animated GIF shows its first frame.
+//!   it is uploaded once however often it is painted. agg-gui's decode budget
+//!   (`MAX_DECODED_IMAGE_BYTES`: 512 MiB natively, about 11 585 pixels square, and 256 MiB in
+//!   the browser, 8192 square) is checked against the size the file's header declares, at
+//!   four bytes a pixel whatever the file's colour type, before anything is decoded; a larger
+//!   picture is refused with an error the tab shows. An animated GIF shows its first frame,
+//!   and only that frame is decoded.
 //! - [`SvgPicture`]: the rendering of an SVG document's text (the Rendered view). The text is
 //!   parsed once per edit of it (`TextEditState::epoch`) and rasterised at the resolution the
 //!   zoom needs: its natural size times the power of two at or above the zoom in screen pixels
