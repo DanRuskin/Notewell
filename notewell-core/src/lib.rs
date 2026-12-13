@@ -32,6 +32,7 @@
 //! them); no file system or browser access except through [`Platform`]; a file saved without
 //! edits is written back exactly as it was read; files stay under 800 lines
 //! (`tests/file_line_count.rs`).
+#![forbid(unsafe_code)]
 
 pub mod disk_watch;
 pub mod document;

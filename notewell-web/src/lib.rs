@@ -39,6 +39,7 @@
 //! On native targets the crate is empty (a workspace member only so fmt and clippy cover it).
 
 #![cfg(target_arch = "wasm32")]
+#![forbid(unsafe_code)]
 
 mod picker;
 
