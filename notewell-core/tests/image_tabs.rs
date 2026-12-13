@@ -341,6 +341,28 @@ fn an_svg_is_text_with_a_rendering_and_saves_byte_for_byte() {
     assert!(doc.is_dirty());
 }
 
+/// Save As decides again whether the document is an SVG, by its new name: an SVG saved as
+/// Markdown is Markdown (its own Rendered view, not a picture), and back again an SVG.
+#[test]
+fn save_as_markdown_makes_an_svg_markdown() {
+    let p = MemoryPlatform::new().with_file("/d/box.svg", SVG);
+    let mut ws = workspace();
+    let i = open(&mut ws, &p, "/d/box.svg");
+    assert!(ws.document(i).expect("open").shows_picture());
+    p.queue_save_path(Some(PathBuf::from("/d/box.md")));
+    ws.save_active_as(&p).expect("saves");
+    let doc = ws.document(i).expect("open");
+    assert!(doc.language().is_markdown());
+    assert!(
+        !doc.is_svg() && !doc.shows_picture(),
+        "Markdown, not a picture"
+    );
+    p.queue_save_path(Some(PathBuf::from("/d/again.svg")));
+    ws.save_active_as(&p).expect("saves");
+    let doc = ws.document(i).expect("open");
+    assert!(doc.is_svg() && doc.shows_picture(), "an SVG again");
+}
+
 #[test]
 fn markdown_is_never_an_svg() {
     let p = MemoryPlatform::new().with_file("/d/a.md", "<svg width='1' height='1'/>\n# Title\n");
