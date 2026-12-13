@@ -6,12 +6,17 @@
 //! icon is its code point drawn as ordinary text ([`fa`]). Code is Cascadia Code (SIL OFL 1.1,
 //! `assets/fonts/`) with the same fallbacks. The rich Markdown editor's toolbar takes the bare
 //! Font Awesome face ([`Fonts::icons`]).
+//!
+//! An SVG's `<text>` is drawn with the same two faces ([`svg_parse_options`]), not the
+//! system's: the browser offers none, and a picture should look the same everywhere.
 
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
-use agg_gui::fonts::{standard_ui_font, with_standard_fallbacks, FONT_AWESOME_4_7};
+use agg_gui::fonts::{
+    standard_ui_font, with_standard_fallbacks, FONT_AWESOME_4_7, NOTO_SANS_REGULAR,
+};
 use agg_gui::text::Font;
-use agg_gui::{font_settings, set_device_scale};
+use agg_gui::{font_settings, set_device_scale, SvgParseOptions};
 
 static CASCADIA_CODE: &[u8] = include_bytes!("../assets/fonts/CascadiaCode.ttf");
 
@@ -125,6 +130,24 @@ pub fn install_theme_and_fonts(device_scale: f64) -> Result<Fonts, &'static str>
     let icons = Arc::new(Font::from_slice(FONT_AWESOME_4_7)?);
     font_settings::set_system_font(Some(Arc::clone(&ui)));
     Ok(Fonts { ui, mono, icons })
+}
+
+/// How Notewell parses an SVG document (`picture.rs`): its `<text>` with Noto Sans and
+/// Cascadia Code, Noto Sans standing in for every generic family and for any family the SVG
+/// names that is not one of those two, and no file its `<image>` names is read
+/// (`SvgParseOptions::without_external_files`: an SVG can come from anywhere, and a path in it
+/// could reach a network share). The font database is built once, on the first SVG shown.
+pub fn svg_parse_options() -> SvgParseOptions {
+    static OPTIONS: OnceLock<SvgParseOptions> = OnceLock::new();
+    OPTIONS
+        .get_or_init(|| {
+            let faces = [NOTO_SANS_REGULAR.to_vec(), CASCADIA_CODE.to_vec()];
+            let fontdb = agg_gui::svg_fontdb_from_font_data(faces, Some("Noto Sans"));
+            SvgParseOptions::new()
+                .with_fontdb(fontdb)
+                .without_external_files()
+        })
+        .clone()
 }
 
 #[cfg(test)]

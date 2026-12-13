@@ -23,14 +23,14 @@
 //!   (1×, 2×, 4×...), at most [`MAX_SVG_SIDE`] pixels along its longer side, so it stays sharp
 //!   when zoomed in without re-rendering at every wheel notch, and an SVG claiming to be a
 //!   million pixels wide is drawn small rather than allocated. Files an SVG's `<image>`
-//!   names are never read (`SvgParseOptions::without_external_files`): an SVG can come from
-//!   anywhere, and a path in it could reach a network share.
+//!   names are never read, and its `<text>` draws with Notewell's bundled fonts, the same
+//!   natively and in the browser (`fonts::svg_parse_options`).
 
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use agg_gui::{SvgParseOptions, SvgTree};
+use agg_gui::SvgTree;
 
 use crate::image_format::ImageFormat;
 use crate::viewer::{ImageView, PictureSize, Viewport};
@@ -170,7 +170,7 @@ impl SvgPicture {
                 return tree.clone();
             }
         }
-        let options = SvgParseOptions::new().without_external_files();
+        let options = crate::fonts::svg_parse_options();
         let tree = agg_gui::parse_svg(text.as_bytes(), &options)
             .map(Rc::new)
             .map_err(|err| format!("the SVG could not be read: {err}"));
@@ -288,6 +288,21 @@ mod tests {
             Arc::ptr_eq(&three.rgba, &same.rgba),
             "the same resolution is reused"
         );
+    }
+
+    /// An SVG's `<text>` draws with Notewell's own fonts, so it looks the same natively and in
+    /// the browser (which has no system fonts to offer), whatever family it asks for.
+    #[test]
+    fn svg_text_draws_with_the_bundled_fonts() {
+        for family in ["sans-serif", "monospace", "A Font Nobody Has"] {
+            let text = format!(
+                "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"40\">\
+                 <text x=\"4\" y=\"30\" font-size=\"28\" font-family=\"{family}\">Hi</text></svg>"
+            );
+            let picture = SvgPicture::new().picture(&text, 1, 1.0).expect("renders");
+            let inked = picture.rgba.chunks(4).filter(|p| p[3] > 0).count();
+            assert!(inked > 50, "{family}: {inked} pixels drawn");
+        }
     }
 
     #[test]
