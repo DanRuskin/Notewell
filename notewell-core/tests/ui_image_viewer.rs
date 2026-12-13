@@ -309,6 +309,23 @@ fn dropped_files_open_in_their_tabs() {
         .find(&*h.platform, Path::new("/dropped/drop.txt"))
         .expect("the text opened");
     assert_eq!(ws.document(txt).expect("open").text(), "hello");
+    drop(ws);
+    // Two different files of one name in one drop open side by side.
+    let files = vec![
+        DroppedFileData::new("same.txt", b"first".to_vec()),
+        DroppedFileData::new("same.txt", b"second".to_vec()),
+    ];
+    h.app.on_file_data_dropped(400.0, 300.0, files);
+    h.settle();
+    let ws = h.state.workspace().borrow();
+    let texts: Vec<String> = ["/dropped/same.txt", "/dropped/same (2).txt"]
+        .iter()
+        .map(|path| {
+            let i = ws.find(&*h.platform, Path::new(path)).expect("open");
+            ws.document(i).expect("open").text()
+        })
+        .collect();
+    assert_eq!(texts, ["first", "second"]);
 }
 
 #[test]

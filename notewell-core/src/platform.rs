@@ -146,8 +146,11 @@ pub trait Platform {
     /// A path holding `bytes`, for a file whose contents arrived without a path of their own
     /// (dropped on the browser's page, or picked with its file picker), so it opens like any
     /// other file (`AppState::open_dropped_files`). Natively a drop carries paths, so the
-    /// default refuses; [`MemoryPlatform`] keeps the file under [`DROPPED_FOLDER`], replacing
-    /// an earlier drop of the same name (whose tab the disk watcher then reloads).
+    /// default refuses; [`MemoryPlatform`] keeps the file under [`DROPPED_FOLDER`]. A file kept
+    /// there before is never replaced by different bytes (an earlier drop of the same name,
+    /// perhaps edited and saved since, or a second file of that name in the same drop): the new
+    /// one takes the first free name of [`numbered_file_name`]'s, and the same bytes dropped
+    /// again are the file already kept.
     fn import_file(&self, name: &str, bytes: Vec<u8>) -> io::Result<PathBuf> {
         drop(bytes);
         Err(io::Error::new(
@@ -169,6 +172,22 @@ pub fn dropped_file_name(name: &str) -> String {
         "dropped file".to_owned()
     } else {
         last.to_owned()
+    }
+}
+
+/// `name` as the `n`th of a run of files of that name: `name` itself for 1, then
+/// `notes (2).md`, `notes (3).md`... (the number goes before the last extension; a name with
+/// none, or a dot file, takes it at the end: `.bashrc (2)`).
+pub fn numbered_file_name(name: &str, n: usize) -> String {
+    if n <= 1 {
+        return name.to_owned();
+    }
+    let path = Path::new(name);
+    match (path.file_stem(), path.extension()) {
+        (Some(stem), Some(ext)) => {
+            format!("{} ({n}).{}", stem.to_string_lossy(), ext.to_string_lossy())
+        }
+        _ => format!("{name} ({n})"),
     }
 }
 
@@ -439,9 +458,22 @@ impl Platform for MemoryPlatform {
     }
 
     fn import_file(&self, name: &str, bytes: Vec<u8>) -> io::Result<PathBuf> {
-        let path = PathBuf::from(format!("{DROPPED_FOLDER}/{}", dropped_file_name(name)));
-        self.insert_file(&path, bytes);
-        Ok(path)
+        let name = dropped_file_name(name);
+        for n in 1.. {
+            let path = PathBuf::from(format!("{DROPPED_FOLDER}/{}", numbered_file_name(&name, n)));
+            let key = memory_key(&path);
+            let kept_is_same = self.files.borrow().get(&key).map(|kept| *kept == bytes);
+            match kept_is_same {
+                Some(true) => return Ok(path),
+                Some(false) => {}
+                None if self.is_dir(&key) => {}
+                None => {
+                    self.insert_file(&path, bytes);
+                    return Ok(path);
+                }
+            }
+        }
+        Err(io::Error::other(format!("no free name for {name}")))
     }
 
     fn write_file(&self, path: &Path, bytes: &[u8]) -> io::Result<()> {

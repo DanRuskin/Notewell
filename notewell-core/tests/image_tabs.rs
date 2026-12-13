@@ -350,6 +350,57 @@ fn markdown_is_never_an_svg() {
     assert!(!doc.is_svg() && !doc.shows_picture());
 }
 
+/// A dropped file never replaces a different one kept before it (an earlier drop, perhaps
+/// edited and saved since): it gets a free name beside it. The same bytes again are the same
+/// file.
+#[test]
+fn a_dropped_file_never_replaces_a_different_one() {
+    let p = MemoryPlatform::new();
+    let import = |name: &str, bytes: &[u8]| p.import_file(name, bytes.to_vec()).expect("kept");
+    assert_eq!(
+        import("notes.md", b"one"),
+        PathBuf::from("/dropped/notes.md")
+    );
+    assert_eq!(
+        import("notes.md", b"one"),
+        PathBuf::from("/dropped/notes.md"),
+        "the same file"
+    );
+    assert_eq!(
+        import("notes.md", b"two"),
+        PathBuf::from("/dropped/notes (2).md")
+    );
+    assert_eq!(
+        import("notes.md", b"three"),
+        PathBuf::from("/dropped/notes (3).md")
+    );
+    assert_eq!(
+        import("notes.md", b"two"),
+        PathBuf::from("/dropped/notes (2).md")
+    );
+    p.write_file(Path::new("/dropped/notes.md"), b"edited and saved")
+        .expect("saves");
+    assert_eq!(
+        import("notes.md", b"one"),
+        PathBuf::from("/dropped/notes (4).md")
+    );
+    assert_eq!(
+        p.file("/dropped/notes.md"),
+        Some(b"edited and saved".to_vec())
+    );
+    assert_eq!(p.file("/dropped/notes (2).md"), Some(b"two".to_vec()));
+    assert_eq!(import(".bashrc", b"a"), PathBuf::from("/dropped/.bashrc"));
+    assert_eq!(
+        import(".bashrc", b"b"),
+        PathBuf::from("/dropped/.bashrc (2)")
+    );
+    assert_eq!(import("a.tar.gz", b"a"), PathBuf::from("/dropped/a.tar.gz"));
+    assert_eq!(
+        import("a.tar.gz", b"b"),
+        PathBuf::from("/dropped/a.tar (2).gz")
+    );
+}
+
 #[test]
 fn dropped_files_are_kept_under_their_name() {
     let p = MemoryPlatform::new();
