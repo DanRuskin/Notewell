@@ -10,6 +10,11 @@
 //! (`editor.rs`), the split view's preview font size, and the rendered Markdown view as a
 //! whole (`rendered.rs`). The editor area's rebuild key includes it.
 //!
+//! On a tab that shows a picture (`image_viewer.rs`) the same shortcuts zoom the picture
+//! instead, which is what they mean there: Ctrl+= / Ctrl+- step its zoom, Ctrl+0 and the status
+//! bar's percentage fit it to the tab, and [`ZoomWheel`] leaves the wheel to the viewer. The
+//! text zoom is untouched, so the text tabs read as before.
+//!
 //! [`ZoomWheel`] catches the wheel in `preview_event`, before the editor below it sees it, so
 //! a Ctrl+wheel zooms and never also scrolls. One wheel event zooms by at most one step: the
 //! web shell maps Ctrl+wheel as a pinch (right for agg-gui's 3D views), so Chrome's one mouse
@@ -34,18 +39,27 @@ impl AppState {
         f64::from(self.zoom()) / 100.0
     }
 
-    /// One step larger (Ctrl+=, Ctrl++, Ctrl+wheel forward).
+    /// One step larger (Ctrl+=, Ctrl++, Ctrl+wheel forward); a picture's zoom on a picture.
     pub fn zoom_in(&self) {
+        if self.active_shows_picture() {
+            return self.picture_zoom_steps(1);
+        }
         self.zoom_steps(1);
     }
 
-    /// One step smaller (Ctrl+-, Ctrl+wheel back).
+    /// One step smaller (Ctrl+-, Ctrl+wheel back); a picture's zoom on a picture.
     pub fn zoom_out(&self) {
+        if self.active_shows_picture() {
+            return self.picture_zoom_steps(-1);
+        }
         self.zoom_steps(-1);
     }
 
-    /// Back to 100% (Ctrl+0, a click on the status bar's percentage).
+    /// Back to 100% (Ctrl+0, a click on the status bar's percentage); a picture fits the tab.
     pub fn zoom_reset(&self) {
+        if self.active_shows_picture() {
+            return self.picture_fit();
+        }
         if self.workspace().borrow_mut().set_zoom(ZOOM_DEFAULT) {
             changed();
         }
@@ -105,6 +119,10 @@ impl Widget for ZoomWheel {
             return EventResult::Ignored;
         };
         if !(command_modifier_pressed(*modifiers) || modifiers.ctrl) {
+            return EventResult::Ignored;
+        }
+        if self.state.active_shows_picture() {
+            // The image viewer zooms the picture under the pointer.
             return EventResult::Ignored;
         }
         // A wheel that turned the other way drops what was left over.

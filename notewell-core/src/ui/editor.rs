@@ -14,6 +14,9 @@
 //!   editor has no read-only mode and would write an edit back.
 //! - Markdown, Split: the source editor and a read-only `MarkdownView` side by side; the
 //!   preview is rebuilt whenever the buffer's content epoch moves.
+//! - A picture's tab, and an SVG outside its Source view: the image viewer
+//!   (`image_viewer.rs`), which reads the document live, so a reload or an edit shows without
+//!   a rebuild. An SVG in its Source view is the code editor over its XML.
 //!
 //! Both Markdown views show the document's pictures through [`DocImages`]
 //! (`doc_images.rs`): resolved against the document's folder, read through the `Platform`
@@ -25,7 +28,7 @@
 //! as a whole. The area sits in a [`ZoomWheel`], which turns Ctrl+wheel into zoom steps.
 //!
 //! The rebuild key ([`editor_key`]) is what the area shows: the active document's identity,
-//! its language, view and read-only state, word wrap, the theme and the zoom (and, for the
+//! its language, view and read-only state, whether it shows a picture, word wrap, the theme and the zoom (and, for the
 //! rendered Markdown view, which copies the text, the document's count of writes made outside
 //! that view: reloads, replacements; and, for the Rendered and Split views, the document's
 //! path, which their pictures resolve against and Save As changes, and the picture epoch,
@@ -50,6 +53,7 @@ use agg_gui::{
 
 use super::doc_images::DocImages;
 use super::gutter::LineGutter;
+use super::image_viewer::ImageViewer;
 use super::kit::{editor_bg, fill_rect, text_centered};
 use super::rendered::RenderedMarkdown;
 use super::state::{doc_id, AppState, DocId};
@@ -111,6 +115,7 @@ pub fn editor_key(state: &AppState) -> u64 {
         doc_id(doc).hash(&mut h);
         doc.language().hash(&mut h);
         doc.is_read_only().hash(&mut h);
+        doc.shows_picture().hash(&mut h);
         if doc.language().is_markdown() {
             doc.markdown_view.hash(&mut h);
             // The pictures of the Rendered and Split views resolve against its folder, which
@@ -153,6 +158,9 @@ fn build_editor(state: &AppState) -> Box<dyn Widget> {
     let Some(shown) = shown else {
         return Box::new(EmptyHint::new(state.clone()));
     };
+    if state.active_shows_picture() {
+        return Box::new(ImageViewer::new(state, shown.id).with_name("image-viewer"));
+    }
     if !shown.language.is_markdown() {
         return code_editor(state, &shown);
     }

@@ -24,5 +24,10 @@ crate-type = ["cdylib", "rlib"]
 notewell-core = { path = "../notewell-core" }
 agg-gui-web-shell = { workspace = true }
 wasm-bindgen = "0.2"
+# The browser's file picker (`src/picker.rs`) reads the chosen files' bytes: a `Uint8Array` of
+# each and the promise of its `arrayBuffer()`. Both are already in the tree under
+# agg-gui-web-shell, which reads dropped files the same way.
+js-sys = "0.3"
+wasm-bindgen-futures = "0.4"
 # `Instant` that works in the browser (the session autosave interval).
 web-time = { workspace = true }

@@ -4,6 +4,10 @@
 //! "Read-only" when the document is, and on the left the last message (a save error, an open
 //! failure, "Saved x", "Replaced n occurrences").
 //!
+//! A tab showing a picture (`image_viewer.rs`) has picture items instead: the format, the
+//! size in pixels, the file's size and the picture's zoom (a click fits it to the tab). The
+//! caret, encoding and line-ending items have nothing to act on there, so they are not shown.
+//!
 //! It reads the workspace live on every paint, so it follows typing and caret moves without a
 //! rebuild. The items are laid out right to left; each one's rectangle is remembered for the
 //! click test.
@@ -16,6 +20,7 @@ use agg_gui::{
 
 use super::kit::{chrome_bg, contains, elide, fill_rect, text_left, text_width};
 use super::state::AppState;
+use crate::document::Document;
 
 /// Height of the bar.
 pub const STATUS_BAR_HEIGHT: f64 = 24.0;
@@ -47,6 +52,8 @@ pub struct StatusBar {
     position_tip: String,
     /// The zoom item's tooltip, naming the platform's shortcut.
     zoom_tip: String,
+    /// The zoom item's tooltip on a picture.
+    picture_zoom_tip: String,
 }
 
 impl StatusBar {
@@ -68,6 +75,10 @@ impl StatusBar {
             ),
             zoom_tip: format!(
                 "Zoom: click to reset to 100% ({}+0)",
+                agg_gui::platform::primary_modifier_label()
+            ),
+            picture_zoom_tip: format!(
+                "Zoom: click to fit the picture to the tab ({}+0 or 0; 1 for 100%)",
                 agg_gui::platform::primary_modifier_label()
             ),
         }
@@ -108,6 +119,9 @@ impl StatusBar {
         let Some(doc) = ws.active_document() else {
             return Vec::new();
         };
+        if doc.shows_picture() {
+            return picture_items(doc);
+        }
         let (line, col) = doc.cursor_line_col();
         let mut items = vec![
             (format!("Ln {line}, Col {col}"), Some(Clickable::Position)),
@@ -215,6 +229,7 @@ impl Widget for StatusBar {
         match self.hover? {
             Clickable::LineEnding => Some("Line ending: click to switch between LF and CRLF"),
             Clickable::Position => Some(&self.position_tip),
+            Clickable::Zoom if self.state.active_shows_picture() => Some(&self.picture_zoom_tip),
             Clickable::Zoom => Some(&self.zoom_tip),
         }
     }
@@ -225,5 +240,79 @@ impl Widget for StatusBar {
             Clickable::Position => Some(2),
             Clickable::Zoom => Some(3),
         }
+    }
+}
+
+/// The items of a tab showing a picture (see the module header), left to right.
+fn picture_items(doc: &Document) -> Vec<(String, Option<Clickable>)> {
+    let mut items = Vec::new();
+    let format = match doc.image() {
+        Some(image) => image.format().display_name(),
+        None => "SVG",
+    };
+    items.push((format.to_owned(), None));
+    if let Some(size) = doc.picture_size() {
+        items.push((
+            format!("{} × {} px", size.width.round(), size.height.round()),
+            None,
+        ));
+    }
+    let file_len = match doc.image() {
+        Some(image) => Some(image.file_len()),
+        None => doc.disk_stamp().map(|stamp| stamp.len),
+    };
+    if let Some(len) = file_len {
+        items.push((file_size_text(len), None));
+    }
+    let zoom = doc
+        .picture_size()
+        .zip(doc.viewer())
+        .and_then(|(size, viewer)| viewer.zoom(size));
+    if let Some(zoom) = zoom {
+        items.push((zoom_text(zoom), Some(Clickable::Zoom)));
+    }
+    items
+}
+
+/// A file's size as the status bar says it: bytes, KB or MB (of 1024).
+pub fn file_size_text(len: u64) -> String {
+    const KB: f64 = 1024.0;
+    let bytes = len as f64;
+    if bytes < KB {
+        format!("{len} bytes")
+    } else if bytes < KB * KB {
+        format!("{:.1} KB", bytes / KB)
+    } else {
+        format!("{:.1} MB", bytes / (KB * KB))
+    }
+}
+
+/// A picture's zoom (screen pixels per picture pixel) as a percentage: whole percent, with
+/// one decimal below 10%.
+pub fn zoom_text(zoom: f64) -> String {
+    let percent = zoom * 100.0;
+    if percent < 9.95 {
+        format!("{percent:.1}%")
+    } else {
+        format!("{percent:.0}%")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sizes_and_zooms_read_naturally() {
+        assert_eq!(file_size_text(0), "0 bytes");
+        assert_eq!(file_size_text(1023), "1023 bytes");
+        assert_eq!(file_size_text(1536), "1.5 KB");
+        assert_eq!(file_size_text(55 * 1024 * 1024 + 900 * 1024), "55.9 MB");
+        assert_eq!(zoom_text(1.0), "100%");
+        assert_eq!(zoom_text(2.0 / 3.0), "67%");
+        assert_eq!(zoom_text(0.2), "20%");
+        assert_eq!(zoom_text(0.05), "5.0%");
+        assert_eq!(zoom_text(0.0999), "10%", "no 10.0% beside 9.9%");
+        assert_eq!(zoom_text(64.0), "6400%");
     }
 }

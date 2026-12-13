@@ -143,6 +143,33 @@ pub trait Platform {
     fn published_url(&self, _path: &Path) -> Option<String> {
         None
     }
+    /// A path holding `bytes`, for a file whose contents arrived without a path of their own
+    /// (dropped on the browser's page, or picked with its file picker), so it opens like any
+    /// other file (`AppState::open_dropped_files`). Natively a drop carries paths, so the
+    /// default refuses; [`MemoryPlatform`] keeps the file under [`DROPPED_FOLDER`], replacing
+    /// an earlier drop of the same name (whose tab the disk watcher then reloads).
+    fn import_file(&self, name: &str, bytes: Vec<u8>) -> io::Result<PathBuf> {
+        drop(bytes);
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            format!("{name} arrived without a path, which this platform cannot open"),
+        ))
+    }
+}
+
+/// The folder of a [`MemoryPlatform`] that holds the files dropped or picked in the browser
+/// ([`Platform::import_file`]).
+pub const DROPPED_FOLDER: &str = "/dropped";
+
+/// The file name a dropped file is kept under: the last component of `name` (a browser gives
+/// a bare name, but nothing makes it), or `dropped file` when that is empty or a dot name.
+pub fn dropped_file_name(name: &str) -> String {
+    let last = name.rsplit(['/', '\\']).next().unwrap_or("").trim();
+    if last.is_empty() || last == "." || last == ".." {
+        "dropped file".to_owned()
+    } else {
+        last.to_owned()
+    }
 }
 
 /// `path` with `.` dropped and `..` popping the previous component (kept at the start of a
@@ -409,6 +436,12 @@ impl Platform for MemoryPlatform {
         }
         let key = self.followed_key(path);
         self.file(&key).ok_or_else(|| not_found(path))
+    }
+
+    fn import_file(&self, name: &str, bytes: Vec<u8>) -> io::Result<PathBuf> {
+        let path = PathBuf::from(format!("{DROPPED_FOLDER}/{}", dropped_file_name(name)));
+        self.insert_file(&path, bytes);
+        Ok(path)
     }
 
     fn write_file(&self, path: &Path, bytes: &[u8]) -> io::Result<()> {

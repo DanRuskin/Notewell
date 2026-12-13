@@ -19,6 +19,13 @@ Notewell's own source code.
 - **Code** — syntax colouring chosen by file extension (block comments, multi-line strings and
   Markdown code fences coloured on every line they span), line numbers, word wrap.
 - **Markdown, natively** — a rendered view you can type in, the source, or both side by side.
+- **Pictures** — PNG, JPEG, GIF, WebP, BMP and ICO files open in an image viewer, told apart
+  by their content rather than their name: fitted to the tab, zoomed with the mouse wheel around
+  the pointer (or `+` / `-`, `1` for 100% and `0` to fit), dragged to pan, sharp pixels when
+  zoomed in and a checkerboard behind transparency. Pictures are only shown, never written. An
+  SVG opens rendered, with a Source view of its text you can edit.
+- **Drop files** on the window to open them (in the browser too, where Open shows the
+  browser's file picker).
 - **Folder sidebar** — the folder you are working in, as a tree (Ctrl+B to hide).
 - **Your files stay yours** — encoding (UTF-8, UTF-8 with BOM, UTF-16) and line endings
   (LF, CRLF, CR) are kept on save and shown in the status bar; a file that is not valid text
@@ -73,6 +80,9 @@ on Windows, double-click `run-windows.cmd` (or run `run-windows.cmd [PATH...]`).
 | Ctrl+= or Ctrl++, Ctrl+wheel forward | Zoom in |
 | Ctrl+-, Ctrl+wheel back | Zoom out |
 | Ctrl+0, click the zoom in the status bar | Zoom back to 100% |
+| On a picture: wheel (with or without Ctrl), `+` / `-`, Ctrl+= / Ctrl+- | Zoom the picture around the pointer / the middle |
+| On a picture: `0`, Ctrl+0, click the zoom in the status bar / `1` / double-click | Fit to the tab / 100% / switch between the two |
+| On a picture: drag, arrow keys | Pan |
 
 On macOS, Cmd takes the place of Ctrl, except in Ctrl+Tab / Ctrl+Shift+Tab: switching tabs
 stays on Ctrl there, because macOS keeps Cmd+Tab for switching apps (Cmd+PageDown /

@@ -10,12 +10,14 @@
 //!    right-click menu), then,
 //!    while find is open, the [`find_bar`], then, while the file changed or vanished on disk,
 //!    the [`disk_banner`], then the editor area ([`editor`], with [`gutter`] and [`rendered`],
+//!    or [`image_viewer`] for a picture,
 //!    [`doc_images`] serving the Markdown views' pictures by [`image_paths`]' rules, inside
 //!    [`zoom`]'s Ctrl+wheel catcher). The sidebar's header is as tall as the tab strip, so their bottom
 //!    edges make one line;
 //! 3. [`status_bar`] — caret position, language, encoding, line ending, the last message,
 //!    across the whole window.
 //!
+//! The column sits in [`file_drop`]'s `FileDrops`, which opens files dropped on the window.
 //! Above it all sit the "Save changes?" sheet ([`confirm`]), the Go to line sheet
 //! ([`goto_line`]) and the disk question sheet ([`disk_sheet`], Reload over edits / Overwrite
 //! a changed file), then a zero-size [`LateFocus`] that makes `AppState::focus_later`'s focus
@@ -38,7 +40,8 @@
 //! Shift+O open folder, S save, Shift+S save as, Alt+S save all, W close, B sidebar, F find,
 //! H replace (Option+F on macOS, where Cmd+H is the system's Hide; [`is_replace_shortcut`]),
 //! G go to line, Shift+T reopen the last closed tab, = or + zoom in, - zoom out,
-//! 0 reset the zoom, PageDown / PageUp (without Shift, which moves a tab in the tab strip) and
+//! 0 reset the zoom (on a picture's tab the zoom keys zoom the picture and 0 fits it, and
+//! Find, Go to line and Save say why they do nothing there, `image_viewer.rs`), PageDown / PageUp (without Shift, which moves a tab in the tab strip) and
 //! Tab / Shift+Tab (without Alt) next / previous tab. Ctrl+Tab is also taken with plain Ctrl on
 //! macOS, where Cmd+Tab is the system's app switcher. agg-gui offers Ctrl/Cmd+Tab to this
 //! handler before its own focus traversal and never to the focused widget, so the editor
@@ -66,12 +69,14 @@ pub mod doc_images;
 pub mod doc_tabs;
 pub mod doc_tabs_menu;
 pub mod editor;
+pub mod file_drop;
 pub mod find_bar;
 pub mod find_state;
 pub mod folder_tree;
 pub mod goto_line;
 pub mod gutter;
 pub mod image_paths;
+pub mod image_viewer;
 pub mod kit;
 pub mod recent_menu;
 pub mod rendered;
@@ -130,7 +135,7 @@ pub fn build_root(state: &AppState) -> Box<dyn Widget> {
         ));
     Box::new(
         Stack::new()
-            .add(Box::new(column))
+            .add(Box::new(file_drop::FileDrops::new(state, Box::new(column))))
             .add(confirm::build_confirm_sheet(state))
             .add(goto_line::build_goto_sheet(state))
             .add(disk_sheet::build_disk_sheet(state))

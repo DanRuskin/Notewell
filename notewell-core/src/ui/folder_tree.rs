@@ -8,6 +8,8 @@
 //! document's row is highlighted. When the workspace's sidebar root changes the tree starts
 //! over from the new root. Entries named exactly `.git` (a repository's internals, or a
 //! submodule's pointer file) are not listed; `.github`, `.gitignore` and the like are.
+//! A file named like a picture (a raster's extension, or `.svg`) gets the picture icon; the
+//! tab it opens decides by the file's content (`image_format.rs`).
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -289,6 +291,8 @@ impl Widget for FolderTree {
                 } else {
                     fa::FOLDER
                 }
+            } else if is_picture_name(&row.name) {
+                fa::FILE_IMAGE_O
             } else if Language::from_file_name(&row.name) == Language::Plain {
                 fa::FILE_TEXT_O
             } else {
@@ -340,4 +344,13 @@ fn folder_name(path: &Path) -> String {
     path.file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_else(|| path.display().to_string())
+}
+
+/// Whether a file called `name` is named like a picture (its icon only).
+fn is_picture_name(name: &str) -> bool {
+    let path = Path::new(name);
+    crate::image_format::picture_extension(path).is_some()
+        || path
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("svg"))
 }

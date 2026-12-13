@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use notewell_core::document::Document;
 use notewell_core::encoding::LineEnding;
 use notewell_core::platform::{MemoryPlatform, Platform};
-use notewell_core::samples::{demo_path, demo_platform, DEMO_ROOT, SAMPLE_FILES};
+use notewell_core::samples::{demo_path, demo_platform, DEMO_ROOT, SAMPLE_FILES, SAMPLE_PICTURES};
 use notewell_core::{CloseOutcome, MarkdownView, SaveOutcome, Workspace};
 
 fn p(s: &str) -> PathBuf {
@@ -300,11 +300,19 @@ fn demo_platform_lists_folders_first() {
         .filter(|e| e.is_dir)
         .map(|e| e.name.as_str())
         .collect();
-    assert_eq!(dirs, [".github", "notewell-core", "web"]);
+    assert_eq!(dirs, [".github", "assets", "notewell-core", "web"]);
     for (relative, contents) in SAMPLE_FILES {
         assert_eq!(
             platform.read_file(&demo_path(relative)).expect("sample"),
             contents.as_bytes()
+        );
+    }
+    for (relative, bytes) in SAMPLE_PICTURES {
+        assert_eq!(
+            platform
+                .read_file(&demo_path(relative))
+                .expect("sample picture"),
+            *bytes
         );
     }
     let mut ws = workspace();

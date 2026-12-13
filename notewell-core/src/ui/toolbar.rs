@@ -10,7 +10,11 @@
 //! - Find (opens the find bar);
 //! - word wrap (lights up while on), and the theme button (a moon while dark, a sun while
 //!   light) whose menu picks System / Light / Dark (`theme_menu.rs`);
-//! - for a Markdown tab only, a segmented Rendered / Source / Split switch on the right.
+//! - for a Markdown tab only, a segmented Rendered / Source / Split switch on the right; for
+//!   an SVG, a Rendered / Source switch (the picture, or its XML in the editor).
+//!
+//! On a picture's tab Save and Find are greyed out: Notewell never writes a picture, and a
+//! picture has no text to search (`image_viewer.rs`).
 //!
 //! The row is a `Rebuilder` keyed on what changes its contents (the resolved theme, whether the
 //! sidebar is shown, and whether the active tab is Markdown and in which view); the word-wrap
@@ -63,8 +67,8 @@ fn toolbar_key(state: &AppState) -> u64 {
     ws.is_dark().hash(&mut h);
     ws.sidebar_visible().hash(&mut h);
     ws.active_document()
-        .filter(|d| d.language().is_markdown())
-        .map(|d| d.markdown_view)
+        .filter(|d| d.language().is_markdown() || d.is_svg())
+        .map(|d| (d.markdown_view, d.is_svg()))
         .hash(&mut h);
     h.finish()
 }
@@ -77,13 +81,14 @@ const VIEWS: [MarkdownView; 3] = [
 ];
 
 fn build_row(state: &AppState) -> Box<dyn Widget> {
-    let (dark, sidebar_visible, markdown_view) = {
+    let (dark, sidebar_visible, markdown_view, svg_view) = {
         let ws = state.workspace().borrow();
-        let view = ws
-            .active_document()
+        let doc = ws.active_document();
+        let view = doc
             .filter(|d| d.language().is_markdown())
             .map(|d| d.markdown_view);
-        (ws.is_dark(), ws.sidebar_visible(), view)
+        let svg_view = doc.filter(|d| d.is_svg()).map(|d| d.markdown_view);
+        (ws.is_dark(), ws.sidebar_visible(), view, svg_view)
     };
     let cmd = agg_gui::platform::primary_modifier_label();
     let mut row = FlexRow::new()
@@ -114,11 +119,12 @@ fn build_row(state: &AppState) -> Box<dyn Widget> {
         format!("Open folder ({cmd}+Shift+O)"),
         |s| s.open_folder_dialog(),
     ));
-    add(button(
-        state,
-        fa::FLOPPY_O,
-        format!("Save ({cmd}+S)"),
-        |s| s.save_active(),
+    add(Box::new(
+        toggle(state, fa::FLOPPY_O, format!("Save ({cmd}+S)"), |s| {
+            s.save_active()
+        })
+        .with_active_fn(|| false)
+        .with_enabled_fn(not_a_picture(state)),
     ));
     add(button(
         state,
@@ -127,9 +133,13 @@ fn build_row(state: &AppState) -> Box<dyn Widget> {
         |s| s.save_all(),
     ));
     add(separator());
-    add(button(state, fa::SEARCH, format!("Find ({cmd}+F)"), |s| {
-        s.open_find(false)
-    }));
+    add(Box::new(
+        toggle(state, fa::SEARCH, format!("Find ({cmd}+F)"), |s| {
+            s.open_find(false)
+        })
+        .with_active_fn(|| false)
+        .with_enabled_fn(not_a_picture(state)),
+    ));
     add(separator());
     let wrap = toggle(state, fa::LEVEL_DOWN, "Word wrap".to_owned(), |s| {
         s.toggle_word_wrap()
@@ -168,6 +178,28 @@ fn build_row(state: &AppState) -> Box<dyn Widget> {
         });
         row.push(Box::new(control), 0.0);
     }
+    if let Some(view) = svg_view {
+        let rendered = view != MarkdownView::Source;
+        let selected = Rc::new(Cell::new(if rendered { 0 } else { 1 }));
+        let s = state.clone();
+        let control = SegmentedControl::new(
+            vec!["Rendered", "Source"],
+            selected,
+            Arc::clone(&state.fonts().ui),
+        )
+        .with_compact()
+        .with_v_anchor(VAnchor::CENTER)
+        .with_name("svg-view")
+        .on_change(move |i| {
+            let view = if i == 0 {
+                MarkdownView::Rendered
+            } else {
+                MarkdownView::Source
+            };
+            s.set_markdown_view(view);
+        });
+        row.push(Box::new(control), 0.0);
+    }
     Box::new(row.with_name("toolbar"))
 }
 
@@ -186,6 +218,12 @@ fn toggle(
         .with_min_size(Size::new(30.0, 28.0))
         .with_tooltip(tooltip)
         .on_click(move || action(&s))
+}
+
+/// Whether the active tab is not a picture's (Save and Find are enabled).
+fn not_a_picture(state: &AppState) -> impl Fn() -> bool + 'static {
+    let s = state.clone();
+    move || !s.active_is_image()
 }
 
 /// A flat icon button that never lights up.

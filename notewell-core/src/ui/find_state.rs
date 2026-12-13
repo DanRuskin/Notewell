@@ -191,8 +191,12 @@ impl AppState {
     /// Ctrl+F (`replace` false) / Ctrl+H, Cmd+Option+F on macOS (true): show the bar, its query taken from the
     /// editor's selection when that is one non-empty line, and give the query the keyboard
     /// with its text selected. A Markdown tab in the Rendered view switches to Split, since
-    /// the search runs over the source.
+    /// the search runs over the source, and an SVG in its Rendered view to its Source. A
+    /// picture's tab has no text: the status bar says so and nothing opens.
     pub fn open_find(&self, replace: bool) {
+        if self.refuse_on_picture("Find") {
+            return;
+        }
         let Some(active) = self.active() else {
             return;
         };
@@ -271,6 +275,9 @@ impl AppState {
     /// step to the next / previous match of the kept query; with no query yet, open the bar
     /// (find, not replace) so one can be typed.
     pub fn find_again(&self, back: bool) {
+        if self.refuse_on_picture("Find") {
+            return;
+        }
         if self.find_cells().query.borrow().is_empty() {
             self.open_find(false);
         } else if back {
@@ -416,9 +423,10 @@ impl AppState {
     }
 
     /// Ctrl+G / a click on "Ln x, Col y": ask for a line. A Markdown tab in the Rendered view
-    /// switches to Split so the caret it moves can be seen.
+    /// switches to Split so the caret it moves can be seen (an SVG to its Source). Refused on
+    /// a picture's tab, which has no lines.
     pub fn open_goto(&self) {
-        if self.active().is_none() {
+        if self.refuse_on_picture("Go to line") || self.active().is_none() {
             return;
         }
         let cells = self.find_cells();
@@ -482,13 +490,16 @@ impl AppState {
         f(&st.text, &anchor)
     }
 
+    /// The active text document; `None` for a picture's tab, which has no text to search.
     fn active(&self) -> Option<Active> {
         let ws = self.workspace().borrow();
-        ws.active_document().map(|doc| Active {
-            id: doc_id(doc),
-            edit: doc.edit_state(),
-            read_only: doc.is_read_only(),
-        })
+        ws.active_document()
+            .filter(|d| !d.is_image())
+            .map(|doc| Active {
+                id: doc_id(doc),
+                edit: doc.edit_state(),
+                read_only: doc.is_read_only(),
+            })
     }
 
     /// The active buffer's selection as `(start, end)`, empty or not.
@@ -505,15 +516,37 @@ impl AppState {
     }
 
     fn show_source_of_rendered_markdown(&self) {
-        let rendered = self
-            .workspace()
-            .borrow()
-            .active_document()
-            .is_some_and(|d| {
-                d.language().is_markdown() && d.markdown_view == MarkdownView::Rendered
-            });
+        let (rendered, svg_picture) = {
+            let ws = self.workspace().borrow();
+            let doc = ws.active_document();
+            (
+                doc.is_some_and(|d| {
+                    d.language().is_markdown() && d.markdown_view == MarkdownView::Rendered
+                }),
+                doc.is_some_and(|d| d.is_svg() && d.shows_picture()),
+            )
+        };
         if rendered {
             self.set_markdown_view(MarkdownView::Split);
+        } else if svg_picture {
+            self.set_markdown_view(MarkdownView::Source);
+        }
+    }
+
+    /// On a picture's tab, say that `what` needs text and return true.
+    fn refuse_on_picture(&self, what: &str) -> bool {
+        let name = {
+            let ws = self.workspace().borrow();
+            ws.active_document()
+                .filter(|d| d.is_image())
+                .map(|d| d.name().to_owned())
+        };
+        match name {
+            Some(name) => {
+                self.set_message(format!("{what} works on text; {name} is a picture"));
+                true
+            }
+            None => false,
         }
     }
 }

@@ -67,9 +67,13 @@ pub mod fa {
     pub const HISTORY: char = '\u{f1da}';
     /// Clear the recent files (`trash-o`).
     pub const TRASH_O: char = '\u{f014}';
+    /// A picture file in the sidebar (`file-image-o`).
+    pub const FILE_IMAGE_O: char = '\u{f1c5}';
+    /// A picture that cannot be shown (`picture-o`).
+    pub const PICTURE_O: char = '\u{f03e}';
 
     /// Every code point above, for the coverage test.
-    pub const ALL: [char; 25] = [
+    pub const ALL: [char; 27] = [
         FILE_O,
         FOLDER_OPEN,
         SITEMAP,
@@ -95,6 +99,8 @@ pub mod fa {
         EXCLAMATION_TRIANGLE,
         HISTORY,
         TRASH_O,
+        FILE_IMAGE_O,
+        PICTURE_O,
     ];
 }
 

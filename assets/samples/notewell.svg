@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- A sample picture for Notewell's web demo, drawn by hand for it (MIT, as Notewell).
+     It opens rendered; the toolbar's Source switch shows this text, and an edit there
+     shows in the Rendered view. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="240" height="160" viewBox="0 0 240 160">
+  <defs>
+    <linearGradient id="ink" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#4f8cff"/>
+      <stop offset="1" stop-color="#1b3f99"/>
+    </linearGradient>
+  </defs>
+  <!-- The page -->
+  <rect x="40" y="16" width="112" height="128" rx="10" fill="#fdfaf2" stroke="#3a3a3a" stroke-width="3"/>
+  <g stroke="#b8b2a3" stroke-width="4" stroke-linecap="round">
+    <line x1="58" y1="44" x2="134" y2="44"/>
+    <line x1="58" y1="64" x2="134" y2="64"/>
+    <line x1="58" y1="84" x2="120" y2="84"/>
+    <line x1="58" y1="104" x2="128" y2="104"/>
+  </g>
+  <!-- The well of ink -->
+  <ellipse cx="184" cy="122" rx="36" ry="14" fill="#2a2a2a"/>
+  <path d="M152 122 Q152 82 184 82 Q216 82 216 122 Z" fill="url(#ink)" stroke="#2a2a2a" stroke-width="3"/>
+  <circle cx="174" cy="100" r="6" fill="#ffffff" opacity="0.6"/>
+</svg>

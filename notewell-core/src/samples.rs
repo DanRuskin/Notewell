@@ -5,7 +5,11 @@
 //! built from). The sidebar browses it under [`DEMO_ROOT`] and edits stay in memory. The tests
 //! use it too, as a realistic tree.
 //!
-//! Pictures are not compiled in (they would swell the wasm download). The web build publishes
+//! Two small pictures are compiled in for the image viewer: `assets/samples/notewell.svg` (an
+//! SVG is text, so it is a sample file like the sources) and `assets/samples/sunset.png`
+//! ([`SAMPLE_PICTURES`], a few kilobytes; `tests/sample_pictures.rs` draws it and keeps it
+//! small). Other pictures are not compiled in (they would swell the wasm download). The web
+//! build publishes
 //! every picture the repository tracks beside the page instead, under [`PUBLISHED_SAMPLES`]
 //! with the same relative path (`web/vite.config.ts` copies them into `web/public/` for both
 //! `bun run dev` and `bun run build`), and [`published_sample_url`] maps a sample path to that
@@ -25,6 +29,13 @@ pub const PUBLISHED_SAMPLES: &str = "samples/";
 /// The extensions of the files published as pictures (compared case-insensitively). Keep it
 /// in step with `PICTURE_EXTENSIONS` in `web/vite.config.ts`.
 pub const PICTURE_EXTENSIONS: &[&str] = &["png", "jpg", "jpeg", "gif", "svg", "webp", "bmp", "ico"];
+
+/// The sample pictures compiled in as bytes (see the module header): path below [`DEMO_ROOT`]
+/// and contents.
+pub const SAMPLE_PICTURES: &[(&str, &[u8])] = &[(
+    "assets/samples/sunset.png",
+    include_bytes!("../../assets/samples/sunset.png"),
+)];
 
 /// Every sample file: its path below [`DEMO_ROOT`] and its contents. Add new sources here.
 pub const SAMPLE_FILES: &[(&str, &str)] = &[
@@ -146,6 +157,28 @@ pub const SAMPLE_FILES: &[(&str, &str)] = &[
     ),
     ("notewell-core/src/ui/zoom.rs", include_str!("ui/zoom.rs")),
     (
+        "notewell-core/src/ui/image_viewer.rs",
+        include_str!("ui/image_viewer.rs"),
+    ),
+    (
+        "notewell-core/src/ui/file_drop.rs",
+        include_str!("ui/file_drop.rs"),
+    ),
+    (
+        "notewell-core/src/image_format.rs",
+        include_str!("image_format.rs"),
+    ),
+    ("notewell-core/src/viewer.rs", include_str!("viewer.rs")),
+    ("notewell-core/src/picture.rs", include_str!("picture.rs")),
+    (
+        "notewell-core/src/document/image.rs",
+        include_str!("document/image.rs"),
+    ),
+    (
+        "assets/samples/notewell.svg",
+        include_str!("../../assets/samples/notewell.svg"),
+    ),
+    (
         "notewell-core/src/ui/doc_images.rs",
         include_str!("ui/doc_images.rs"),
     ),
@@ -196,6 +229,9 @@ pub fn demo_platform() -> MemoryPlatform {
     let platform = MemoryPlatform::new();
     for (relative, contents) in SAMPLE_FILES {
         platform.insert_file(demo_path(relative), contents.as_bytes());
+    }
+    for (relative, bytes) in SAMPLE_PICTURES {
+        platform.insert_file(demo_path(relative), *bytes);
     }
     platform
 }

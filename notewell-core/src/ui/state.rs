@@ -268,7 +268,10 @@ impl AppState {
             Some(f) => {
                 self.set_message(format!("Could not open {}: {}", f.path.display(), f.error))
             }
-            None => changed(),
+            None => {
+                self.note_picture_name_mismatch();
+                changed();
+            }
         }
     }
 
@@ -279,7 +282,10 @@ impl AppState {
             .borrow_mut()
             .open_preview(&*self.platform, path);
         match result {
-            Ok(_) => changed(),
+            Ok(_) => {
+                self.note_picture_name_mismatch();
+                changed();
+            }
             Err(err) => self.set_message(format!("Could not open {}: {err}", path.display())),
         }
     }

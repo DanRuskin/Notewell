@@ -61,6 +61,9 @@ impl Document {
     /// buffer stays the same one (so the editor showing it keeps its scroll position), with the
     /// caret and selection clamped into the new text. The language, Markdown view and preview
     /// mark are kept.
+    ///
+    /// Bytes that are a raster picture make it a picture's tab, and a picture's tab whose file
+    /// is now text becomes a text document again (`document/image.rs`).
     pub fn reload_from_bytes(
         &mut self,
         bytes: Vec<u8>,
@@ -70,6 +73,11 @@ impl Document {
         if self.path.is_none() {
             return;
         }
+        if let Some(format) = crate::image_format::sniff(&bytes) {
+            self.reload_as_raster(format, bytes, stamp);
+            return;
+        }
+        self.stop_being_a_picture();
         // The text is made in the bytes' buffer, which becomes the editor's (no copy).
         let loaded = encoding::load(bytes, default_ending);
         let decoded = loaded.decoded;
@@ -96,6 +104,7 @@ impl Document {
         self.disk = DiskState::InSync;
         self.format_changed = false;
         self.reloads = self.reloads.wrapping_add(1);
+        self.detect_svg();
         self.note_outside_edit();
     }
 
@@ -114,9 +123,10 @@ impl Document {
 
     /// "Keep open" for a file deleted on disk: the tab stays, needing a save (which recreates
     /// the file), and shows the file is missing.
+    /// A picture's tab has nothing to save, so it stays clean.
     pub(crate) fn keep_open(&mut self) {
         self.disk = DiskState::DeletedKept;
-        self.format_changed = true;
+        self.format_changed = self.image.is_none();
     }
 }
 

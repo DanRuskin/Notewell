@@ -12,8 +12,12 @@
 //!   so [`Platform::published_url`] names that url and a Markdown file's picture is fetched
 //!   from there by the browser. Pictures anywhere else, and web pictures a document links to,
 //!   are not fetched;
-//! - **dialogs** — the browser has no file system to pick from: Open files picks nothing,
-//!   Open folder goes back to `/notewell`, and Save As picks nothing;
+//! - **dialogs** — the browser has no file system to pick from: Open files shows the
+//!   browser's file picker and opens what it chooses as a drop would ([`picker`]), Open folder
+//!   goes back to `/notewell`, and Save As picks nothing;
+//! - **dropped and picked files** — a page sees their names and bytes, never a path, so
+//!   [`Platform::import_file`] keeps each in the memory tree under `/dropped`, from where it
+//!   opens like any other file (a picture in the image viewer);
 //! - **session** — `localStorage` under [`SESSION_KEY`];
 //! - **title** — `document.title`.
 //!
@@ -33,6 +37,8 @@
 //! On native targets the crate is empty (a workspace member only so fmt and clippy cover it).
 
 #![cfg(target_arch = "wasm32")]
+
+mod picker;
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -85,7 +91,13 @@ impl Platform for WebPlatform {
     }
 
     fn pick_open_files(&self) -> Vec<PathBuf> {
+        // The picker answers later, through the app's drop handling (see `picker.rs`).
+        picker::open_file_picker();
         Vec::new()
+    }
+
+    fn import_file(&self, name: &str, bytes: Vec<u8>) -> io::Result<PathBuf> {
+        self.files.import_file(name, bytes)
     }
 
     fn pick_folder(&self) -> Option<PathBuf> {

@@ -2492,8 +2492,10 @@ name = "notewell-web"
 version = "0.1.0"
 dependencies = [
  "agg-gui-web-shell",
+ "js-sys",
  "notewell-core",
  "wasm-bindgen",
+ "wasm-bindgen-futures",
  "web-time",
 ]
 

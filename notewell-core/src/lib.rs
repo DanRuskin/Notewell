@@ -9,6 +9,9 @@
 //! - [`fingerprint`] — a stable length-and-hash identity of a file's bytes.
 //! - [`text_digest`] — a keyed digest of a document's text, for its unsaved-changes mark.
 //! - [`language`] — the language of a file from its name.
+//! - [`image_format`] — which files are pictures (raster or SVG), by their content.
+//! - [`viewer`] — where a picture sits in an image viewer tab: fit, zoom, pan.
+//! - [`picture`] — a picture tab's pixels (decoded once, when first shown) and viewer state.
 //! - [`highlight`] — the syntax highlighter (line by line, carrying state between lines) and
 //!   its light/dark palette, ready for `agg_gui::TextArea::with_stateful_highlighter`.
 //! - [`platform`] — the seam to the shells, and the in-memory implementation.
@@ -36,7 +39,9 @@ pub mod encoding;
 pub mod fingerprint;
 pub mod fonts;
 pub mod highlight;
+pub mod image_format;
 pub mod language;
+pub mod picture;
 pub mod platform;
 pub mod recent;
 pub mod samples;
@@ -44,6 +49,7 @@ pub mod search;
 pub mod session;
 pub mod text_digest;
 pub mod ui;
+pub mod viewer;
 pub mod web_keys;
 pub mod workspace;
 

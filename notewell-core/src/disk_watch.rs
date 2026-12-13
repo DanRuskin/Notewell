@@ -29,6 +29,11 @@
 //! stamp per poll until the user reloads. The price is that touching a large file without
 //! changing it also asks.
 //!
+//! A picture's tab (`document/image.rs`) is never dirty and decodes its pixels only when shown,
+//! so its file is read and reloaded whatever its size: fingerprinting costs about 0.8 ms per MB
+//! (45 ms for a 56 MB PNG in a release build, `tests/image_timing.rs`), and the decode waits
+//! for the user to look at the tab.
+//!
 //! A change the banner asks about is remembered by its stamp (`Document::note_change`), not
 //! taken as the document's own stamp: the stamp and fingerprint of a document always describe
 //! the file its text came from, so a save made later still sees the file differs and asks.
@@ -80,7 +85,7 @@ impl Workspace {
                 // Unchanged, or a change already asked about or dismissed.
                 continue;
             }
-            if stamp.is_some_and(|s| s.len > SILENT_RELOAD_LIMIT) {
+            if stamp.is_some_and(|s| s.len > SILENT_RELOAD_LIMIT) && !doc.is_image() {
                 // Too large to read every poll: ask, unless the question is already open.
                 if doc.disk_state() != DiskState::Changed {
                     report.changed.push(doc.name().to_owned());
@@ -89,21 +94,26 @@ impl Workspace {
                 doc.note_change(stamp);
                 continue;
             }
-            let bytes =
-                match platform.read_file_with_capacity(&path, &agg_gui::text_buffer_capacity) {
-                    Ok(bytes) => bytes,
-                    Err(err) if err.kind() == io::ErrorKind::NotFound => {
-                        doc.set_disk_stamp(None);
-                        if !doc.disk_state().is_missing() {
-                            doc.set_disk_state(DiskState::Deleted);
-                            report.deleted.push(doc.name().to_owned());
-                            report.any = true;
-                        }
-                        continue;
+            // A picture's bytes stay bytes: no room for a text is needed.
+            let read = if doc.is_image() {
+                platform.read_file(&path)
+            } else {
+                platform.read_file_with_capacity(&path, &agg_gui::text_buffer_capacity)
+            };
+            let bytes = match read {
+                Ok(bytes) => bytes,
+                Err(err) if err.kind() == io::ErrorKind::NotFound => {
+                    doc.set_disk_stamp(None);
+                    if !doc.disk_state().is_missing() {
+                        doc.set_disk_state(DiskState::Deleted);
+                        report.deleted.push(doc.name().to_owned());
+                        report.any = true;
                     }
-                    // Locked or unreadable for now: look again at the next check.
-                    Err(_) => continue,
-                };
+                    continue;
+                }
+                // Locked or unreadable for now: look again at the next check.
+                Err(_) => continue,
+            };
             let state = doc.disk_state();
             if doc.base_fingerprint() == Some(Fingerprint::of(&bytes)) {
                 // Touched but identical, back after a deletion, or changed back.

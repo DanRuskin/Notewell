@@ -31,6 +31,11 @@
 //! restore that comes back with unsaved text is marked as deleted and kept open
 //! (`DiskState::DeletedKept`), so its tab shows the file is missing without asking again.
 //!
+//! A picture's tab (`document/image.rs`) and an SVG document keep their viewer's zoom and pan
+//! ([`ImageView`]) when they are not simply fitted, and get them back on restore; the picture
+//! itself is read again but decoded only when its tab is shown (`picture.rs`), so restoring
+//! several photos costs their reads, not their decodes.
+//!
 //! The session also keeps the recent files (`recent.rs`) and the editor zoom.
 //!
 //! What the user should hear about (a conflict, recovered text, an unreadable file) goes to
@@ -47,6 +52,7 @@ use crate::encoding::{LineEnding, TextEncoding};
 use crate::fingerprint::Fingerprint;
 use crate::language::Language;
 use crate::platform::Platform;
+use crate::viewer::ImageView;
 use crate::workspace::{Workspace, ZOOM_DEFAULT};
 
 /// The session format version, bumped on incompatible changes (older versions are ignored).
@@ -114,6 +120,9 @@ struct SessionTab {
     cursor: usize,
     #[serde(default)]
     preview: bool,
+    /// The image viewer's zoom and pan, for a picture or an SVG that is not fitted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    image_view: Option<ImageView>,
 }
 
 fn yes() -> bool {
@@ -138,6 +147,7 @@ impl Workspace {
                 markdown_view: doc.markdown_view,
                 cursor: doc.cursor(),
                 preview: doc.preview,
+                image_view: doc.viewer().map(|v| v.view).filter(|v| !v.is_fit()),
             })
             .collect();
         let file = SessionFile {
@@ -319,6 +329,9 @@ fn restore_tab(platform: &dyn Platform, tab: SessionTab, default: LineEnding) ->
         doc.markdown_view = tab.markdown_view;
         doc.preview = tab.preview && !doc.is_dirty();
         doc.set_cursor(tab.cursor);
+        if let (Some(view), Some(viewer)) = (tab.image_view, doc.viewer_mut()) {
+            viewer.view = view.sanitized();
+        }
     }
     restored
 }
