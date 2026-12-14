@@ -23,6 +23,12 @@
 //! does not. The rich editor has no font size of its own to set; its sizes follow agg-gui's
 //! global text-size setting, which would scale the whole app.
 //!
+//! With nothing selected, Copy and Cut take the caret's whole block (its paragraph, heading,
+//! list item, table; in a code block its code line) and Paste puts a block copied that way in
+//! above the caret's block, as the code editor does with lines (agg-gui's
+//! `RichEditorState::line_clipboard_when_empty`). A cut or paste is an edit like any other and
+//! is written back.
+//!
 //! The document's pictures load through [`DocImages`] (`doc_images.rs`): relative paths
 //! against the document's folder, read through the `Platform` into its cache and handed to
 //! the editor as its image provider (the `ImageReads` widget the editor area wraps this view
@@ -77,6 +83,7 @@ impl RenderedMarkdown {
             background: editor_bg(visuals),
         };
         let mut editor = RichMarkdownEditor::new(layout_fonts, fonts.icons.clone(), Some(theme));
+        editor.editor_mut().state_mut().line_clipboard_when_empty = true;
         if let Err(err) = editor.set_markdown(text) {
             state.set_message(format!("Could not render the Markdown: {err:?}"));
         }
