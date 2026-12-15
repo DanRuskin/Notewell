@@ -13,7 +13,7 @@
 //! survives tab switches); their actions are in `find_state.rs`. The theme (System / Light /
 //! Dark, and following the OS) is in `theme_state.rs`; following the files on disk and the
 //! questions it asks in `disk_state.rs`; the recent files in `recent_menu.rs`; the zoom in
-//! `zoom.rs`.
+//! `zoom.rs`; the user snippets in `snippet_state.rs`.
 //!
 //! Borrow rule: a method borrows the workspace only for its own statements and never across a
 //! call into another `AppState` method, so a widget painting the next frame always can.
@@ -28,6 +28,7 @@ use agg_gui::SplitterRatio;
 
 use super::disk_state::{is_changed_on_disk, DiskCells};
 use super::find_state::FindCells;
+use super::snippet_state::{append_message, snippet_problems, SnippetCells};
 use super::theme_state::{os_theme_detector, ThemeCells, ThemeDetector};
 use crate::document::{Document, MarkdownView};
 use crate::encoding::LineEnding;
@@ -67,6 +68,7 @@ pub struct AppState {
     find: Rc<FindCells>,
     theme: Rc<ThemeCells>,
     disk: Rc<DiskCells>,
+    snippets: Rc<SnippetCells>,
 }
 
 impl AppState {
@@ -85,7 +87,11 @@ impl AppState {
         fonts: Fonts,
         detect: ThemeDetector,
     ) -> AppState {
-        let notices = workspace.take_notices().join("; ");
+        let mut notices = workspace.take_notices().join("; ");
+        let snippets = SnippetCells::load(&*platform);
+        if let Some(problems) = snippets.try_set().as_deref().and_then(snippet_problems) {
+            notices = append_message(&notices, &problems);
+        }
         let state = AppState {
             workspace: Rc::new(RefCell::new(workspace)),
             platform,
@@ -103,6 +109,7 @@ impl AppState {
             find: Rc::new(FindCells::default()),
             theme: Rc::new(ThemeCells::new(detect)),
             disk: Rc::new(DiskCells::default()),
+            snippets: Rc::new(snippets),
         };
         state.read_system_theme();
         state.install_theme();
@@ -181,6 +188,11 @@ impl AppState {
         &self.find
     }
 
+    /// The loaded user snippets (`snippet_state.rs`).
+    pub(super) fn snippet_cells(&self) -> &SnippetCells {
+        &self.snippets
+    }
+
     /// Give the widget with `id` the keyboard once the whole tree has laid out this frame, so
     /// the request wins over one a rebuilt editor makes while it builds (the root's last
     /// child, `ui::LateFocus`, makes it).
@@ -211,10 +223,12 @@ impl AppState {
     /// keep an edited preview tab, push a changed window title to the platform, drop a close
     /// queue whose sheet was dismissed some other way, follow the OS theme while on System
     /// ([`AppState::poll_system_theme`]) and look at the files under the open tabs
-    /// ([`AppState::poll_disk`]), each at most every couple of seconds.
+    /// ([`AppState::poll_disk`]), each at most every couple of seconds, and read the snippets
+    /// again after a file in their folder was saved (`snippet_state.rs`).
     pub fn sync_frame(&self) {
         self.poll_system_theme();
         self.poll_disk();
+        self.reload_snippets_after_saves();
         let title = {
             let mut ws = self.workspace.borrow_mut();
             ws.pin_edited_previews();

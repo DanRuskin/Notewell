@@ -20,6 +20,7 @@
 //! (when the user chose "always") or asks once with the crate's prompt over the app.
 
 mod platform;
+mod snippet_files;
 
 use std::path::PathBuf;
 use std::rc::Rc;

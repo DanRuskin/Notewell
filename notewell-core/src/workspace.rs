@@ -94,6 +94,9 @@ pub struct Workspace {
     pub(crate) closed: Vec<PathBuf>,
     /// The editor zoom in percent, [`ZOOM_MIN`]..=[`ZOOM_MAX`].
     pub(crate) zoom: u32,
+    /// The files saved since the UI last asked ([`Workspace::take_saved_paths`]): saving one in
+    /// the snippets folder reloads the snippets (`ui/snippet_state.rs`).
+    pub(crate) saved_paths: Vec<PathBuf>,
 }
 
 impl Default for Workspace {
@@ -121,6 +124,7 @@ impl Workspace {
             recent: Vec::new(),
             closed: Vec::new(),
             zoom: ZOOM_DEFAULT,
+            saved_paths: Vec::new(),
         }
     }
 
@@ -345,9 +349,8 @@ impl Workspace {
                 self.bump();
                 continue;
             }
-            match self.open_file(platform, path, false) {
+            match self.open_pinned(platform, path) {
                 Ok(_) => {
-                    self.note_recent(platform, path);
                     if self.sidebar_root.is_none() {
                         self.sidebar_root = path.parent().map(Path::to_path_buf);
                     }
@@ -359,6 +362,16 @@ impl Workspace {
             }
         }
         failures
+    }
+
+    /// Open the file `path` as a pinned tab, or activate (and pin) its tab when already open,
+    /// and note it as a recent file. Unlike [`Self::open_paths`] it leaves the sidebar root
+    /// alone: a file outside the user's work (a snippet file in the config folder) does not
+    /// become the workspace.
+    pub fn open_pinned(&mut self, platform: &dyn Platform, path: &Path) -> std::io::Result<usize> {
+        let index = self.open_file(platform, path, false)?;
+        self.note_recent(platform, path);
+        Ok(index)
     }
 
     /// Open `path` as the preview tab (a single click in the sidebar): an already-open file is
@@ -645,13 +658,22 @@ impl Workspace {
         Ok(self.saved(index))
     }
 
-    /// After a save of tab `index`: it is no longer a preview, and the structure changed.
+    /// After a save of tab `index`: it is no longer a preview, its file joins the saved paths,
+    /// and the structure changed. Every successful save ends here.
     fn saved(&mut self, index: usize) -> SaveOutcome {
         if let Some(doc) = self.documents.get_mut(index) {
             doc.preview = false;
+            if let Some(path) = doc.path() {
+                self.saved_paths.push(path.to_path_buf());
+            }
         }
         self.bump();
         SaveOutcome::Saved
+    }
+
+    /// The files saved since the last call, oldest first; the list starts again empty.
+    pub fn take_saved_paths(&mut self) -> Vec<PathBuf> {
+        std::mem::take(&mut self.saved_paths)
     }
 
     /// Where the save dialog starts for tab `index`: its folder, else the sidebar root.

@@ -7,7 +7,8 @@
 //!   colour, in a box the size of the glyphs beside it ([`SIDEBAR_ICON`]);
 //! - New, Open files (a right-click or long press opens the Recent menu instead,
 //!   `recent_menu.rs`), Open folder, Save, Save all;
-//! - Find (opens the find bar);
+//! - Find (opens the find bar), and Snippets, whose menu opens the user's snippet files to
+//!   edit (`snippet_menu.rs`), shown only where the platform has a snippets folder;
 //! - word wrap (lights up while on), and the theme button (a moon while dark, a sun while
 //!   light) whose menu picks System / Light / Dark (`theme_menu.rs`);
 //! - for a Markdown tab only, a segmented Rendered / Source / Split switch on the right; for
@@ -32,6 +33,7 @@ use agg_gui::{
 
 use super::kit::chrome_bg;
 use super::recent_menu::OpenMenuButton;
+use super::snippet_menu::SnippetMenuButton;
 use super::state::AppState;
 use super::theme_menu::ThemeMenuButton;
 use crate::document::MarkdownView;
@@ -41,7 +43,14 @@ use crate::fonts::fa;
 pub const TOOLBAR_HEIGHT: f64 = 36.0;
 /// Size of the icon buttons' glyphs.
 const ICON_FONT_SIZE: f64 = 15.0;
-/// The room each side of a group separator: 4 px, so that at the narrowest window (700 px)
+/// Width (and height) of every icon button. The buttons are compact (agg-gui's 48 px
+/// touch-target floor would make ten of them alone 500 px), and this width must let the whole
+/// row (all ten buttons with the Snippets button, two separators and the Markdown
+/// Rendered / Source / Split switch) fit the native window's minimum width, 640 px
+/// (`notewell-native/src/main.rs`): at 36 px the row needs 630 px, padding included. It still
+/// leaves about 10 px either side of a 15 px glyph to aim at.
+pub const ICON_BUTTON: Size = Size::new(36.0, 28.0);
+/// The room each side of a group separator: 4 px, so that at the narrowest window (640 px)
 /// the whole row, Markdown view switch included, fits inside the window.
 const SEPARATOR_SIDE: f64 = 4.0;
 /// The sidebar icon's box: about the extent of a Font Awesome glyph at [`ICON_FONT_SIZE`]
@@ -140,6 +149,13 @@ fn build_row(state: &AppState) -> Box<dyn Widget> {
         .with_active_fn(|| false)
         .with_enabled_fn(not_a_picture(state)),
     ));
+    if state.platform().snippets_folder().is_some() {
+        let snippets =
+            toggle(state, fa::CODE, "Snippets".to_owned(), |_| {}).with_active_fn(|| false);
+        add(Box::new(
+            SnippetMenuButton::new(state, snippets).with_name("snippets-button"),
+        ));
+    }
     add(separator());
     let wrap = toggle(state, fa::LEVEL_DOWN, "Word wrap".to_owned(), |s| {
         s.toggle_word_wrap()
@@ -215,7 +231,8 @@ fn toggle(
         .with_font_size(ICON_FONT_SIZE)
         .with_ghost()
         .with_focus_on_click(false)
-        .with_min_size(Size::new(30.0, 28.0))
+        .with_compact()
+        .with_min_size(ICON_BUTTON)
         .with_tooltip(tooltip)
         .on_click(move || action(&s))
 }
@@ -250,7 +267,8 @@ fn sidebar_button(state: &AppState, visible: bool, cmd: &str) -> Box<dyn Widget>
             .with_font_size(ICON_FONT_SIZE)
             .with_ghost()
             .with_focus_on_click(false)
-            .with_min_size(Size::new(30.0, 28.0))
+            .with_compact()
+            .with_min_size(ICON_BUTTON)
             .with_icon_painter(|ctx, size, color| {
                 paint_panel_left_icon(ctx, sidebar_icon_rect(size), color)
             })

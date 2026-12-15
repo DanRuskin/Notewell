@@ -29,6 +29,13 @@
 //! `RichEditorState::line_clipboard_when_empty`). A cut or paste is an edit like any other and
 //! is written back.
 //!
+//! Typing a prefix lists the user's `markdown` snippets under the caret, as in the code editor,
+//! and Tab puts the chosen one in place of the word as one undo step (agg-gui's
+//! `RichMarkdownEditor::with_text_suggestions`, the provider in `snippet_suggest.rs`); Enter
+//! never accepts. The accept is an edit of the caret's block only, so the other blocks keep
+//! their bytes when it is written back. The view is only built for an editable document
+//! (`editor.rs`), so a read-only one never offers snippets.
+//!
 //! The document's pictures load through [`DocImages`] (`doc_images.rs`): relative paths
 //! against the document's folder, read through the `Platform` into its cache and handed to
 //! the editor as its image provider (the `ImageReads` widget the editor area wraps this view
@@ -41,6 +48,7 @@ use agg_gui::{
 
 use super::doc_images::DocImages;
 use super::kit::{editor_bg, fill_rect};
+use super::snippet_suggest::rendered_snippet_suggestions;
 
 /// Space left and right of the editor.
 const SIDE_MARGIN: f64 = 12.0;
@@ -82,7 +90,8 @@ impl RenderedMarkdown {
             accent: visuals.text_link,
             background: editor_bg(visuals),
         };
-        let mut editor = RichMarkdownEditor::new(layout_fonts, fonts.icons.clone(), Some(theme));
+        let mut editor = RichMarkdownEditor::new(layout_fonts, fonts.icons.clone(), Some(theme))
+            .with_text_suggestions(rendered_snippet_suggestions(state, doc));
         editor.editor_mut().state_mut().line_clipboard_when_empty = true;
         if let Err(err) = editor.set_markdown(text) {
             state.set_message(format!("Could not render the Markdown: {err:?}"));

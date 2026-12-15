@@ -12,7 +12,11 @@
 //!   With nothing selected, Copy and Cut take the caret's whole line and Paste puts a line
 //!   copied that way in above the caret's line, as VS Code does (agg-gui's line clipboard);
 //!   the Split view's source side does the same, and the read-only editor copies the line.
-//! - Markdown, Rendered: the rich editor (`rendered.rs`); for a read-only document the
+//!   An editable code editor (the Split view's source side too) lists the user snippets whose
+//!   prefix starts with the word being typed, Tab inserting one (`snippet_suggest.rs`); a
+//!   read-only one offers none.
+//! - Markdown, Rendered: the rich editor (`rendered.rs`), which offers the user snippets the
+//!   same way (`snippet_suggest.rs`); for a read-only document the
 //!   non-editing preview of the Split view instead, under the same banner, since the rich
 //!   editor has no read-only mode and would write an edit back.
 //! - Markdown, Split: the source editor and a read-only `MarkdownView` side by side; the
@@ -59,6 +63,7 @@ use super::gutter::LineGutter;
 use super::image_viewer::ImageViewer;
 use super::kit::{editor_bg, fill_rect, text_centered};
 use super::rendered::RenderedMarkdown;
+use super::snippet_suggest::snippet_suggestions;
 use super::state::{doc_id, AppState, DocId};
 use super::zoom::ZoomWheel;
 use crate::document::MarkdownView;
@@ -201,7 +206,7 @@ fn code_editor(state: &AppState, shown: &Shown) -> Box<dyn Widget> {
     let fonts = state.fonts();
     let watch = Rc::new(RefCell::new(TextAreaScrollInfo::default()));
     let font_size = CODE_FONT_SIZE * shown.zoom;
-    let area = TextArea::new(Arc::clone(&fonts.mono))
+    let mut area = TextArea::new(Arc::clone(&fonts.mono))
         .with_font_size(font_size)
         .with_padding(CODE_PADDING)
         .with_history(shown.history.clone())
@@ -215,6 +220,10 @@ fn code_editor(state: &AppState, shown: &Shown) -> Box<dyn Widget> {
         .with_focus_id(EDITOR_FOCUS_ID)
         .with_h_anchor(HAnchor::STRETCH)
         .with_v_anchor(VAnchor::STRETCH);
+    if shown.read_only.is_none() {
+        area =
+            area.with_text_suggestions(snippet_suggestions(state, shown.id, shown.history.clone()));
+    }
     let gutter = LineGutter::new(
         shown.history.clone(),
         Arc::clone(&fonts.mono),

@@ -18,7 +18,7 @@ use agg_gui::{
 };
 use notewell_core::samples::{demo_path, demo_platform, DEMO_ROOT};
 use notewell_core::ui::folder_tree::HEADER_HEIGHT;
-use notewell_core::ui::toolbar::{sidebar_icon_rect, SIDEBAR_ICON};
+use notewell_core::ui::toolbar::{sidebar_icon_rect, ICON_BUTTON, SIDEBAR_ICON};
 use notewell_core::{build_app, install_theme_and_fonts, AppState, Platform, Workspace};
 
 const DESKTOP: Size = Size::new(1280.0, 800.0);
@@ -333,7 +333,7 @@ fn the_sidebar_toggle_is_never_lit_and_draws_in_the_text_colour() {
 /// The icon box is centred on the button.
 #[test]
 fn the_sidebar_icon_is_centred() {
-    let r = sidebar_icon_rect(Size::new(30.0, 28.0));
-    close(r.x + r.width / 2.0, 15.0, "centre x");
+    let r = sidebar_icon_rect(ICON_BUTTON);
+    close(r.x + r.width / 2.0, ICON_BUTTON.width / 2.0, "centre x");
     close(r.y + r.height / 2.0, 14.0, "centre y");
 }

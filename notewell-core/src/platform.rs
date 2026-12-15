@@ -24,7 +24,10 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::io;
 use std::path::{Component, Path, PathBuf};
 
+use crate::snippets::LocalDateTime;
+
 mod dropped;
+mod snippet_source;
 
 pub use dropped::{dropped_file_name, numbered_file_name, DROPPED_FOLDER};
 
@@ -60,6 +63,22 @@ pub trait Platform {
     /// held before (a failed save never leaves a half-written file). The native shell meets it
     /// by writing a temporary file beside the target and renaming it over the target.
     fn write_file(&self, path: &Path, bytes: &[u8]) -> io::Result<()>;
+    /// Create the file at `path` holding `bytes`, making any missing folders above it, but only
+    /// when nothing is there yet: an existing file (or folder, or link) is never touched and the
+    /// answer is an [`io::ErrorKind::AlreadyExists`] error. The check and the creation are one
+    /// step (natively `OpenOptions::create_new`), so a file another program makes in between is
+    /// not replaced either. Used to make a new snippet file (`ui/snippet_menu.rs`), where
+    /// [`write_file`](Self::write_file)'s replacing would risk rewriting the user's file.
+    ///
+    /// The default refuses ([`io::ErrorKind::Unsupported`]): a platform that cannot promise
+    /// not to replace a file must not pretend to.
+    fn create_new_file(&self, path: &Path, bytes: &[u8]) -> io::Result<()> {
+        let _ = bytes;
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            format!("{} cannot be created on this platform", path.display()),
+        ))
+    }
     /// [`read_file`](Self::read_file) into a buffer with room for at least `capacity(len)`
     /// bytes, `len` being the file's length, so whoever makes the file's text in the buffer
     /// can keep it without growing it. The default reads, then grows the buffer (a copy).
@@ -169,6 +188,21 @@ pub trait Platform {
         let _ = in_use;
         Vec::new()
     }
+    /// The local date and time now, which snippet date variables read (`snippets/`). The
+    /// default knows no time zone and reports UTC; the shells report the local zone.
+    fn local_date_time(&self) -> LocalDateTime {
+        LocalDateTime::utc_now()
+    }
+    /// The user's snippet files, each a file name and its text (`snippets::SnippetSet`); none
+    /// by default.
+    fn snippet_files(&self) -> Vec<(String, String)> {
+        Vec::new()
+    }
+    /// The folder [`snippet_files`](Self::snippet_files) reads, for opening it; `None` where
+    /// there is no such folder (the default).
+    fn snippets_folder(&self) -> Option<PathBuf> {
+        None
+    }
 }
 
 /// `path` with `.` dropped and `..` popping the previous component (kept at the start of a
@@ -267,6 +301,8 @@ pub struct MemoryPlatform {
     /// a path is followed (enough for the picture tests), by [`Platform::read_file`] and
     /// [`Platform::file_stamp`] as a real file system does.
     links: RefCell<BTreeMap<String, String>>,
+    /// The fixed clock and snippet files the tests set (`platform/snippet_source.rs`).
+    snippets: RefCell<snippet_source::SnippetSource>,
 }
 
 impl MemoryPlatform {
@@ -445,6 +481,18 @@ impl Platform for MemoryPlatform {
         self.release_dropped(in_use)
     }
 
+    fn local_date_time(&self) -> LocalDateTime {
+        self.snippet_clock()
+    }
+
+    fn snippet_files(&self) -> Vec<(String, String)> {
+        self.snippet_source_files()
+    }
+
+    fn snippets_folder(&self) -> Option<PathBuf> {
+        self.snippets.borrow().folder.clone()
+    }
+
     fn write_file(&self, path: &Path, bytes: &[u8]) -> io::Result<()> {
         let key = memory_key(path);
         let parent = key.rsplit_once('/').map_or("/", |(p, _)| p);
@@ -458,6 +506,40 @@ impl Platform for MemoryPlatform {
                 format!("{key} is a folder"),
             ));
         }
+        self.mark(&key);
+        self.files.borrow_mut().insert(key, bytes.to_vec());
+        Ok(())
+    }
+
+    /// The trait's contract over the tree: nothing (file, folder or link) at `path`, and no
+    /// file where a folder above it should be; the folders above become explicit ones.
+    fn create_new_file(&self, path: &Path, bytes: &[u8]) -> io::Result<()> {
+        let key = memory_key(path);
+        let exists = self.files.borrow().contains_key(&key)
+            || self.links.borrow().contains_key(&key)
+            || self.is_dir(&key);
+        if exists {
+            return Err(io::Error::new(
+                io::ErrorKind::AlreadyExists,
+                format!("{key} already exists"),
+            ));
+        }
+        let mut folders = Vec::new();
+        let mut above = key.as_str();
+        while let Some((parent, _)) = above.rsplit_once('/') {
+            if parent.is_empty() {
+                break;
+            }
+            if self.files.borrow().contains_key(parent) {
+                return Err(io::Error::new(
+                    io::ErrorKind::NotADirectory,
+                    format!("{parent} is a file, not a folder"),
+                ));
+            }
+            folders.push(parent.to_owned());
+            above = parent;
+        }
+        self.dirs.borrow_mut().extend(folders);
         self.mark(&key);
         self.files.borrow_mut().insert(key, bytes.to_vec());
         Ok(())
@@ -609,136 +691,4 @@ fn not_found(path: &Path) -> io::Error {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn keys_accept_either_separator() {
-        assert_eq!(memory_key(Path::new("/a/b.txt")), "/a/b.txt");
-        assert_eq!(memory_key(Path::new("/a\\b.txt")), "/a/b.txt");
-        assert_eq!(memory_key(Path::new("/a/./c/../b.txt")), "/a/b.txt");
-        assert_eq!(memory_key(Path::new("/")), "/");
-    }
-
-    #[test]
-    fn lexical_normalize_resolves_dots() {
-        assert_eq!(
-            lexical_normalize(Path::new("/a/./b/../c.txt")),
-            Path::new("/a/c.txt")
-        );
-        assert_eq!(lexical_normalize(Path::new("/../a")), Path::new("/a"));
-        assert_eq!(lexical_normalize(Path::new("../x/../y")), Path::new("../y"));
-        assert_eq!(lexical_normalize(Path::new("./a/")), Path::new("a"));
-    }
-
-    #[test]
-    fn same_file_path_folds_case_only_on_windows() {
-        assert!(same_file_path(Path::new("/a/b.txt"), Path::new("/a/b.txt")));
-        assert!(!same_file_path(
-            Path::new("/a/b.txt"),
-            Path::new("/a/c.txt")
-        ));
-        assert!(!same_file_path(Path::new("/a/b"), Path::new("/a/b/c")));
-        assert_eq!(
-            same_file_path(Path::new("/A/B.txt"), Path::new("/a/b.TXT")),
-            cfg!(windows)
-        );
-    }
-
-    #[test]
-    fn reads_can_be_told_to_fail() {
-        let p = MemoryPlatform::new().with_file("/r/a.txt", "x");
-        p.fail_reads("/r/./a.txt", io::ErrorKind::PermissionDenied);
-        let err = p.read_file(Path::new("/r/a.txt")).expect_err("fails");
-        assert_eq!(err.kind(), io::ErrorKind::PermissionDenied);
-        p.clear_read_failure("/r/a.txt");
-        assert_eq!(p.read_file(Path::new("/r/a.txt")).expect("reads"), b"x");
-        assert_eq!(p.read_calls("/r/./a.txt"), 2, "failed reads count too");
-        assert_eq!(
-            p.canonical_path(Path::new("/r/sub/../a.txt")),
-            Path::new("/r/a.txt")
-        );
-    }
-
-    #[test]
-    fn every_write_changes_the_stamp() {
-        let p = MemoryPlatform::new().with_file("/s/a.txt", "x");
-        let first = p.file_stamp(Path::new("/s/a.txt")).expect("exists");
-        assert_eq!(first.len, 1);
-        assert_eq!(p.file_stamp(Path::new("/s/./a.txt")), Some(first));
-        p.write_file(Path::new("/s/a.txt"), b"x").expect("write");
-        let second = p.file_stamp(Path::new("/s/a.txt")).expect("exists");
-        assert_ne!(
-            first, second,
-            "a write moves the mark even with the same bytes"
-        );
-        assert!(p.touch("/s/a.txt"));
-        assert_ne!(p.file_stamp(Path::new("/s/a.txt")), Some(second));
-        assert_eq!(p.file("/s/a.txt").expect("file"), b"x");
-        assert!(p.remove_file("/s/a.txt"));
-        assert_eq!(p.file_stamp(Path::new("/s/a.txt")), None);
-        assert!(!p.touch("/s/a.txt"));
-        assert_eq!(p.file_stamp(Path::new("/s")), None, "a folder has no stamp");
-    }
-
-    #[test]
-    fn links_are_followed_but_never_read_as_pictures() {
-        let p = MemoryPlatform::new().with_file("/r/a.png", "pixels");
-        p.insert_link("/r/link.png", "/r/a.png");
-        assert_eq!(
-            p.read_file(Path::new("/r/link.png")).expect("reads"),
-            b"pixels"
-        );
-        assert_eq!(
-            p.file_stamp(Path::new("/r/link.png")).map(|s| s.len),
-            Some(6)
-        );
-        let err = p
-            .read_picture(Path::new("/r/link.png"), 100)
-            .expect_err("a link is refused");
-        assert_eq!(err.kind(), io::ErrorKind::InvalidInput);
-        assert_eq!(
-            p.read_picture(Path::new("/r/a.png"), 100).expect("reads"),
-            b"pixels"
-        );
-        let err = p
-            .read_picture(Path::new("/r/a.png"), 5)
-            .expect_err("over the cap");
-        assert_eq!(err.kind(), io::ErrorKind::InvalidData);
-        assert!(p.read_picture(Path::new("/r"), 100).is_err(), "a folder");
-        assert!(p.read_picture(Path::new("/r/none.png"), 100).is_err());
-    }
-
-    #[test]
-    fn writes_need_an_existing_folder() {
-        let p = MemoryPlatform::new().with_file("/root/a.txt", "x");
-        assert!(p.write_file(Path::new("/root/b.txt"), b"y").is_ok());
-        assert!(p.write_file(Path::new("/nowhere/b.txt"), b"y").is_err());
-        assert!(p.write_file(Path::new("/root"), b"y").is_err());
-    }
-
-    #[test]
-    fn listing_puts_folders_first() {
-        let p = MemoryPlatform::new()
-            .with_file("/r/b.txt", "")
-            .with_file("/r/A.txt", "")
-            .with_file("/r/z/inner.txt", "");
-        p.insert_dir("/r/empty");
-        let names: Vec<_> = p
-            .list_dir(Path::new("/r"))
-            .expect("folder")
-            .into_iter()
-            .map(|e| (e.name, e.is_dir))
-            .collect();
-        assert_eq!(
-            names,
-            vec![
-                ("empty".to_owned(), true),
-                ("z".to_owned(), true),
-                ("A.txt".to_owned(), false),
-                ("b.txt".to_owned(), false),
-            ]
-        );
-        assert!(p.list_dir(Path::new("/r/b.txt")).is_err());
-    }
-}
+mod tests;

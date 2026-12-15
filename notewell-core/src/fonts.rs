@@ -76,9 +76,13 @@ pub mod fa {
     pub const FILE_IMAGE_O: char = '\u{f1c5}';
     /// A picture that cannot be shown (`picture-o`).
     pub const PICTURE_O: char = '\u{f03e}';
+    /// The toolbar's Snippets menu (`code`, the `</>` sign).
+    pub const CODE: char = '\u{f121}';
+    /// The Snippets menu's global file, for every language (`globe`).
+    pub const GLOBE: char = '\u{f0ac}';
 
     /// Every code point above, for the coverage test.
-    pub const ALL: [char; 27] = [
+    pub const ALL: [char; 29] = [
         FILE_O,
         FOLDER_OPEN,
         SITEMAP,
@@ -106,6 +110,8 @@ pub mod fa {
         TRASH_O,
         FILE_IMAGE_O,
         PICTURE_O,
+        CODE,
+        GLOBE,
     ];
 }
 

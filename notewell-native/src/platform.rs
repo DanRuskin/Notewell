@@ -10,7 +10,10 @@
 //! through `rfd`,
 //! the session as `session.json` in the user's config folder (`dirs::config_dir()/Notewell`),
 //! and the window title through the winit window agg-gui-shell made (set once the window
-//! exists, see `main.rs`).
+//! exists, see `main.rs`). A new file that must not replace one (a new snippet file) is made
+//! with `OpenOptions::create_new`, so the check and the creation are one step
+//! (`create_new_file`). The user's snippet files, their folder and the local time for the
+//! snippet date variables come from `snippet_files.rs`.
 //!
 //! A Markdown picture is read with [`Platform::read_picture`], stricter than `read_file`: the
 //! last path component must not be a link (`symlink_metadata`), since a link in a document's
@@ -31,7 +34,10 @@ use std::sync::Arc;
 
 use agg_gui_shell::winit::window::Window;
 use notewell_core::platform::{lexical_normalize, not_a_regular_file, sort_entries, too_large};
+use notewell_core::snippets::LocalDateTime;
 use notewell_core::{DirEntry, FileStamp, Platform};
+
+use crate::snippet_files;
 
 /// The desktop platform (see the module header).
 #[derive(Default)]
@@ -62,6 +68,10 @@ impl Platform for NativePlatform {
 
     fn write_file(&self, path: &Path, bytes: &[u8]) -> io::Result<()> {
         write_atomically(path, bytes)
+    }
+
+    fn create_new_file(&self, path: &Path, bytes: &[u8]) -> io::Result<()> {
+        create_new(path, bytes)
     }
 
     fn read_file_with_capacity(
@@ -204,6 +214,40 @@ impl Platform for NativePlatform {
             window.set_title(title);
         }
     }
+
+    fn local_date_time(&self) -> LocalDateTime {
+        snippet_files::local_date_time()
+    }
+
+    fn snippet_files(&self) -> Vec<(String, String)> {
+        snippet_files::snippets_folder()
+            .map(|folder| snippet_files::read_snippet_folder(&folder))
+            .unwrap_or_default()
+    }
+
+    fn snippets_folder(&self) -> Option<PathBuf> {
+        snippet_files::snippets_folder()
+    }
+}
+
+/// Make the file `path` holding `bytes` and the folders above it, only when nothing is at
+/// `path` (`Platform::create_new_file`). A write that fails after the file was made removes
+/// the file again: it is this call's own, so nothing of the user's is lost, and no
+/// half-written file is left behind.
+fn create_new(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
+        std::fs::create_dir_all(parent)?;
+    }
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)?;
+    if let Err(err) = file.write_all(bytes).and_then(|()| file.sync_all()) {
+        drop(file);
+        let _ = std::fs::remove_file(path);
+        return Err(err);
+    }
+    Ok(())
 }
 
 /// Replace `path` with `bytes` atomically (the contract on `Platform::write_file`): write
@@ -459,6 +503,80 @@ mod tests {
             }
             None => eprintln!("skipping the link check: this OS refused to make a link"),
         }
+        std::fs::remove_dir_all(&dir).expect("clean up");
+    }
+
+    #[test]
+    fn creating_a_new_file_makes_its_folders_and_never_replaces_one() {
+        let dir = scratch("create-new");
+        let p = NativePlatform::new();
+        let folder = dir.join("Notewell").join("snippets");
+        let file = folder.join("markdown.json");
+        p.create_new_file(&file, b"{}\n").expect("creates");
+        assert_eq!(std::fs::read(&file).expect("read"), b"{}\n");
+
+        let err = p
+            .create_new_file(&file, b"template")
+            .expect_err("the file is there");
+        assert_eq!(err.kind(), io::ErrorKind::AlreadyExists);
+        assert_eq!(std::fs::read(&file).expect("read"), b"{}\n", "untouched");
+        assert!(
+            p.create_new_file(&folder, b"x").is_err(),
+            "a folder is there"
+        );
+        assert!(folder.is_dir());
+
+        // The new folder compares as the saved file's folder, as the snippet reload needs.
+        assert!(notewell_core::platform::same_file_path(
+            &p.canonical_path(&folder),
+            &p.canonical_path(file.parent().expect("parent"))
+        ));
+        std::fs::remove_dir_all(&dir).expect("clean up");
+    }
+
+    #[test]
+    fn creating_a_new_file_over_a_link_leaves_the_link_and_its_target() {
+        let dir = scratch("create-over-link");
+        let target = dir.join("target.json");
+        std::fs::write(&target, b"mine").expect("write");
+        let link = dir.join("markdown.json");
+        let dangling = dir.join("rust.json");
+        let p = NativePlatform::new();
+        match symlink_file(&target, &link) {
+            Some(()) => {
+                let err = p
+                    .create_new_file(&link, b"template")
+                    .expect_err("a link is there");
+                assert_eq!(err.kind(), io::ErrorKind::AlreadyExists);
+                assert_eq!(std::fs::read(&target).expect("read"), b"mine", "untouched");
+                assert!(std::fs::symlink_metadata(&link)
+                    .expect("still there")
+                    .file_type()
+                    .is_symlink());
+
+                // A link to nothing is not followed into a new file either.
+                let nowhere = dir.join("nowhere.json");
+                symlink_file(&nowhere, &dangling).expect("made a link a moment ago");
+                let err = p
+                    .create_new_file(&dangling, b"template")
+                    .expect_err("a link is there");
+                assert_eq!(err.kind(), io::ErrorKind::AlreadyExists);
+                assert!(!nowhere.exists(), "nothing made at the link's target");
+            }
+            None => eprintln!("skipping the link check: this OS refused to make a link"),
+        }
+        std::fs::remove_dir_all(&dir).expect("clean up");
+    }
+
+    #[test]
+    fn creating_under_a_file_fails() {
+        let dir = scratch("create-under-file");
+        std::fs::write(dir.join("blocker"), "a file").expect("write");
+        let p = NativePlatform::new();
+        assert!(p
+            .create_new_file(&dir.join("blocker").join("a.json"), b"{}")
+            .is_err());
+        assert_eq!(std::fs::read(dir.join("blocker")).expect("read"), b"a file");
         std::fs::remove_dir_all(&dir).expect("clean up");
     }
 }
