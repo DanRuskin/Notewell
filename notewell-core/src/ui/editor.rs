@@ -9,6 +9,9 @@
 //!   (bytes that did not decode) gets a banner with the reason and a read-only editor: it
 //!   takes the keyboard, so the text can be selected, copied and scrolled, but not changed
 //!   (Find still searches it; Replace refuses it, `find_state.rs`).
+//!   With nothing selected, Copy and Cut take the caret's whole line and Paste puts a line
+//!   copied that way in above the caret's line, as VS Code does (agg-gui's line clipboard);
+//!   the Split view's source side does the same, and the read-only editor copies the line.
 //! - Markdown, Rendered: the rich editor (`rendered.rs`); for a read-only document the
 //!   non-editing preview of the Split view instead, under the same banner, since the rich
 //!   editor has no read-only mode and would write an edit back.
@@ -207,6 +210,7 @@ fn code_editor(state: &AppState, shown: &Shown) -> Box<dyn Widget> {
         .with_word_wrap(shown.wrap)
         .with_frame(false)
         .with_read_only(shown.read_only.is_some())
+        .with_line_clipboard_when_empty(true)
         .with_autocorrect(false)
         .with_focus_id(EDITOR_FOCUS_ID)
         .with_h_anchor(HAnchor::STRETCH)
