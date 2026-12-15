@@ -28,8 +28,11 @@ agg-gui = { workspace = true, features = ["clipboard"] }
 agg-gui-shell = { workspace = true }
 # Native open/save/folder dialogs.
 rfd = "0.15"
-# The per-user config folder that holds the saved session.
+# The per-user config folder that holds the saved session and the snippets folder.
 dirs = "6"
+# The local time zone's offset from UTC for the snippet date variables (`snippet_files.rs`).
+# Only `clock`: no formatting, serde or wasm bindings.
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
 # Panic reports to the MatterHackers CrashReporter, with the user's consent; the release
 # workflow compiles the ingest key in (CRASH_REPORTER_KEY), so other builds never send.
 crash-report = { version = "0.2", features = ["agg-gui"] }

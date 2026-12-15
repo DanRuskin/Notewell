@@ -21,6 +21,8 @@
 //! - [`disk_watch`] — noticing a file changed or deleted under an open tab.
 //! - [`session`] — the workspace to JSON and back between runs.
 //! - [`search`] — find and replace over a text (case, whole word, regex), no widgets.
+//! - [`snippets`] — VS Code-style user snippets: their files, matching a typed prefix, and
+//!   expanding a body (variables, tab stops) with the local date and time; no widgets.
 //! - [`samples`] — the web demo's sample folder (Notewell's own sources).
 //! - [`fonts`] — the UI and code faces, Font Awesome code points.
 //! - [`ui`] — the widget tree: toolbar, tabs, sidebar, editor, status bar, and `AppState`,
@@ -48,6 +50,7 @@ pub mod recent;
 pub mod samples;
 pub mod search;
 pub mod session;
+pub mod snippets;
 pub mod text_digest;
 pub mod ui;
 pub mod viewer;

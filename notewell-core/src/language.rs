@@ -145,7 +145,8 @@ fn by_extension(ext: &str) -> Language {
         "py" | "pyw" | "pyi" => Language::Python,
         "go" => Language::Go,
         "toml" | "ini" | "cfg" => Language::Toml,
-        "json" | "jsonc" | "json5" | "geojson" | "webmanifest" => Language::Json,
+        // VS Code's global snippet files are JSON with comments.
+        "json" | "jsonc" | "json5" | "geojson" | "webmanifest" | "code-snippets" => Language::Json,
         "yaml" | "yml" => Language::Yaml,
         "sh" | "bash" | "zsh" | "ksh" | "fish" | "mk" | "mak" => Language::Shell,
         "ps1" | "psm1" | "psd1" => Language::PowerShell,

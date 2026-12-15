@@ -24,8 +24,11 @@
 //! request after everything else has laid out. [`state`] holds `AppState`, the actions every
 //! part triggers ([`find_state`] the find and Go to line ones, [`theme_state`] the theme and
 //! following the OS theme, [`disk_state`] the files changing on disk, [`zoom`] the editor
-//! zoom); [`theme_menu`] is the toolbar's theme button and its menu, [`recent_menu`] the Open
-//! button's Recent menu and its actions; [`kit`] the shared drawing helpers.
+//! zoom, [`snippet_state`] the user snippets, which [`snippet_suggest`] lists in the editor as
+//! a prefix is typed); [`theme_menu`] is the toolbar's theme button and its menu,
+//! [`recent_menu`] the Open button's Recent menu and its actions, [`snippet_menu`] the
+//! Snippets button's menu, which opens (or first creates) a snippet file to edit; [`kit`] the
+//! shared drawing helpers.
 //!
 //! The tree is built once. The parts whose contents change are `Rebuilder`s keyed on what
 //! they show (the toolbar, the body, the find bar, the editor area, the sheet); showing or
@@ -80,6 +83,9 @@ pub mod image_viewer;
 pub mod kit;
 pub mod recent_menu;
 pub mod rendered;
+pub mod snippet_menu;
+pub mod snippet_state;
+pub mod snippet_suggest;
 pub mod state;
 pub mod status_bar;
 pub mod theme_menu;

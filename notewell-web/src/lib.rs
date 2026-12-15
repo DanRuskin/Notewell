@@ -21,6 +21,8 @@
 //!   opens like any other file (a picture in the image viewer), until its last tab closes
 //!   ([`Platform::release_imported_files`]);
 //! - **session** — `localStorage` under [`SESSION_KEY`];
+//! - **snippets** — a built-in `markdown.json` and `plaintext.json` (type `curdate` for the
+//!   date) and the page's local time from `Date` ([`demo_snippets`]);
 //! - **title** — `document.title`.
 //!
 //! A first visit (no saved session) shows the sample folder with `README.md` open. The
@@ -41,6 +43,7 @@
 #![cfg(target_arch = "wasm32")]
 #![forbid(unsafe_code)]
 
+mod demo_snippets;
 mod picker;
 
 use std::io;
@@ -53,6 +56,7 @@ use agg_gui_web_shell::{
     WebShellError, WebShellHost,
 };
 use notewell_core::samples::{demo_path, demo_platform, published_sample_url, DEMO_ROOT};
+use notewell_core::snippets::LocalDateTime;
 use notewell_core::workspace::APP_NAME;
 use notewell_core::{
     build_app, install_theme_and_fonts, AppState, DirEntry, FileStamp, MemoryPlatform, Platform,
@@ -88,6 +92,10 @@ impl Platform for WebPlatform {
 
     fn file_stamp(&self, path: &Path) -> Option<FileStamp> {
         self.files.file_stamp(path)
+    }
+
+    fn create_new_file(&self, path: &Path, bytes: &[u8]) -> io::Result<()> {
+        self.files.create_new_file(path, bytes)
     }
 
     fn list_dir(&self, path: &Path) -> io::Result<Vec<DirEntry>> {
@@ -128,6 +136,14 @@ impl Platform for WebPlatform {
 
     fn published_url(&self, path: &Path) -> Option<String> {
         published_sample_url(path)
+    }
+
+    fn local_date_time(&self) -> LocalDateTime {
+        demo_snippets::local_date_time()
+    }
+
+    fn snippet_files(&self) -> Vec<(String, String)> {
+        demo_snippets::demo_snippet_files()
     }
 
     fn set_window_title(&self, title: &str) {
