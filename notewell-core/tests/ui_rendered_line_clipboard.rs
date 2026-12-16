@@ -43,11 +43,7 @@ fn key(h: &mut Harness, key: Key, modifiers: Modifiers) {
 /// the fixture is one line, so Down steps a block).
 fn caret_in_block(h: &mut Harness, block: usize) {
     h.click_at(700.0, 200.0, MouseButton::Left);
-    let ctrl = Modifiers {
-        ctrl: true,
-        ..Modifiers::default()
-    };
-    key(h, Key::Home, ctrl);
+    h.command_key(Key::Home, false);
     for _ in 0..block {
         key(h, Key::ArrowDown, Modifiers::default());
     }

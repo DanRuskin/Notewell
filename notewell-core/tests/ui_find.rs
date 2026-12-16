@@ -100,6 +100,19 @@ impl Harness {
         self.key(Key::Char(ch), mods);
     }
 
+    fn replace_shortcut(&mut self) {
+        if agg_gui::current_platform() == agg_gui::Platform::MacOS {
+            let mods = Modifiers {
+                meta: true,
+                alt: true,
+                ..Modifiers::default()
+            };
+            self.key(Key::Char('f'), mods);
+        } else {
+            self.command_key('h');
+        }
+    }
+
     fn shift(&mut self, key: Key) {
         let mods = Modifiers {
             shift: true,
@@ -277,10 +290,10 @@ fn the_toggles_change_the_matches_and_a_bad_regex_shows_an_error() {
 fn replace_and_replace_all_edit_the_document() {
     let mut h = Harness::new();
     h.open("/test/alphas.txt");
-    h.command_key('h');
+    h.replace_shortcut();
     assert!(
         h.has_named("find-replacement"),
-        "Ctrl+H shows the replace row"
+        "Replace shortcut shows the replace row"
     );
     h.type_text("alpha");
     *h.state.find_replacement_cell().borrow_mut() = "omega".to_owned();
@@ -448,7 +461,7 @@ fn a_read_only_document_is_searched_but_never_replaced() {
     let mut h = Harness::new();
     h.open("/test/bad.txt");
     assert!(h.state.active_read_only());
-    h.command_key('h');
+    h.replace_shortcut();
     h.type_text("alpha");
     assert_eq!(h.status(), "1 of 2", "searching still works");
     let before = h.text();

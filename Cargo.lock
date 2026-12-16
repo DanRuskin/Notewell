@@ -2500,7 +2500,7 @@ dependencies = [
 
 [[package]]
 name = "notewell-core"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "agg-gui",
  "regex",
@@ -2512,7 +2512,7 @@ dependencies = [
 
 [[package]]
 name = "notewell-native"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "agg-gui",
  "agg-gui-shell",
@@ -2525,7 +2525,7 @@ dependencies = [
 
 [[package]]
 name = "notewell-web"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "agg-gui-web-shell",
  "js-sys",

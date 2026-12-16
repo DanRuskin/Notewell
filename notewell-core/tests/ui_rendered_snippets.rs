@@ -58,13 +58,7 @@ fn editor(h: &Harness) -> &RichMarkdownEditor {
 /// third block, each block of the fixture one line, so Down steps a block.
 fn caret_in_say_now(h: &mut Harness) {
     h.click_at(700.0, 200.0, MouseButton::Left);
-    let ctrl = Modifiers {
-        ctrl: true,
-        ..Modifiers::default()
-    };
-    h.app.on_key_down(Key::Home, ctrl);
-    h.app.on_key_up(Key::Home, ctrl);
-    h.settle();
+    h.command_key(Key::Home, false);
     press(h, Key::ArrowDown);
     press(h, Key::ArrowDown);
     press(h, Key::Home);
