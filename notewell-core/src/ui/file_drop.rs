@@ -11,8 +11,7 @@
 //!   opened from there. The web build's Open button delivers the files the browser's picker
 //!   chose the same way (`notewell-web`).
 //!
-//! Whatever a file holds decides its tab: a picture opens in the image viewer, anything else
-//! as text (`image_format.rs`).
+//! Dropped files use the same model, picture and text detection as the Open dialog.
 
 use agg_gui::{
     DrawCtx, DroppedFileData, Event, EventResult, HAnchor, Rect, Size, VAnchor, Widget, WidgetBase,

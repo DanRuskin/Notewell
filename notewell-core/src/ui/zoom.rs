@@ -41,6 +41,9 @@ impl AppState {
 
     /// One step larger (Ctrl+=, Ctrl++, Ctrl+wheel forward); a picture's zoom on a picture.
     pub fn zoom_in(&self) {
+        if self.active_model() {
+            return self.zoom_model(1.);
+        }
         if self.active_shows_picture() {
             return self.picture_zoom_steps(1);
         }
@@ -49,6 +52,9 @@ impl AppState {
 
     /// One step smaller (Ctrl+-, Ctrl+wheel back); a picture's zoom on a picture.
     pub fn zoom_out(&self) {
+        if self.active_model() {
+            return self.zoom_model(-1.);
+        }
         if self.active_shows_picture() {
             return self.picture_zoom_steps(-1);
         }
@@ -57,6 +63,9 @@ impl AppState {
 
     /// Back to 100% (Ctrl+0, a click on the status bar's percentage); a picture fits the tab.
     pub fn zoom_reset(&self) {
+        if self.active_model() {
+            return self.zoom_model(0.);
+        }
         if self.active_shows_picture() {
             return self.picture_fit();
         }
@@ -121,7 +130,7 @@ impl Widget for ZoomWheel {
         if !(command_modifier_pressed(*modifiers) || modifiers.ctrl) {
             return EventResult::Ignored;
         }
-        if self.state.active_shows_picture() {
+        if self.state.active_shows_picture() || self.state.active_model() {
             // The image viewer zooms the picture under the pointer.
             return EventResult::Ignored;
         }

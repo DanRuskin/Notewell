@@ -81,8 +81,12 @@ pub mod fa {
     /// The Snippets menu's global file, for every language (`globe`).
     pub const GLOBE: char = '\u{f0ac}';
 
+    /// 3D models in the file tree.
+    pub const CUBE: char = '\u{f1b2}';
+
     /// Every code point above, for the coverage test.
-    pub const ALL: [char; 29] = [
+    pub const ALL: [char; 30] = [
+        CUBE,
         FILE_O,
         FOLDER_OPEN,
         SITEMAP,

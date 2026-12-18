@@ -85,7 +85,7 @@ impl Workspace {
                 // Unchanged, or a change already asked about or dismissed.
                 continue;
             }
-            if stamp.is_some_and(|s| s.len > SILENT_RELOAD_LIMIT) && !doc.is_image() {
+            if stamp.is_some_and(|s| s.len > SILENT_RELOAD_LIMIT) && !doc.is_viewer_only() {
                 // Too large to read every poll: ask, unless the question is already open.
                 if doc.disk_state() != DiskState::Changed {
                     report.changed.push(doc.name().to_owned());
@@ -94,8 +94,8 @@ impl Workspace {
                 doc.note_change(stamp);
                 continue;
             }
-            // A picture's bytes stay bytes: no room for a text is needed.
-            let read = if doc.is_image() {
+            // Pictures and models need no room for text edits.
+            let read = if doc.is_viewer_only() {
                 platform.read_file(&path)
             } else {
                 platform.read_file_with_capacity(&path, &agg_gui::text_buffer_capacity)

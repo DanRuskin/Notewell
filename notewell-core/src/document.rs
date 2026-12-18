@@ -50,14 +50,16 @@ use agg_gui::{TextAreaHistory, TextEditState};
 
 use crate::encoding::{self, LineEnding, TextEncoding, Written};
 use crate::fingerprint::Fingerprint;
-use crate::image_format;
 use crate::language::Language;
-use crate::picture::{RasterImage, SvgPicture};
+use crate::picture::SvgPicture;
 use crate::platform::{same_file_path, FileStamp, Platform};
 use crate::text_digest::TextDigest;
 
 mod disk;
 mod image;
+mod preview;
+pub use preview::ModelPreview;
+use preview::Preview;
 mod saved;
 
 pub use image::PICTURE_READ_ONLY_REASON;
@@ -199,8 +201,8 @@ pub struct Document {
     pub markdown_view: MarkdownView,
     /// A preview tab: replaced by the next preview open; editing or pinning clears it.
     pub preview: bool,
-    /// The picture of a raster picture's tab (`document/image.rs`).
-    image: Option<Box<RasterImage>>,
+    /// Read-only file viewer, mutually exclusive with editable text.
+    media: Option<Preview>,
     /// The rendering of an SVG document (`document/image.rs`).
     svg: Option<Box<SvgPicture>>,
 }
@@ -222,7 +224,11 @@ impl Document {
         // at the next check, which then reads the file again.
         let stamp = platform.file_stamp(path);
         // Read into a buffer as large as the editor's, so the text is made in it.
-        let bytes = platform.read_file_with_capacity(path, &agg_gui::text_buffer_capacity)?;
+        let bytes = if agg_view3d::mesh_extension(path).is_some() {
+            platform.read_file(path)?
+        } else {
+            platform.read_file_with_capacity(path, &agg_gui::text_buffer_capacity)?
+        };
         let mut doc = Document::from_bytes(path.to_path_buf(), bytes, default_ending);
         doc.disk_stamp = stamp;
         Ok(doc)
@@ -231,11 +237,23 @@ impl Document {
     /// A document for `path` with the file's `bytes` already read. Its text is made in the
     /// bytes' buffer (`encoding::load`): read with room for edits
     /// ([`Platform::read_file_with_capacity`]), it is the editor's buffer without a copy.
-    /// Bytes that are a raster picture make a picture's tab instead (`document/image.rs`).
+    /// Pictures and meshes open in read-only preview tabs.
     pub fn from_bytes(path: PathBuf, bytes: Vec<u8>, default_ending: LineEnding) -> Document {
-        if let Some(format) = image_format::sniff(&bytes) {
-            return Document::raster(path, format, bytes);
-        }
+        let bytes = match Preview::open(&path, bytes) {
+            Ok((preview, base)) => {
+                let name = file_name_of(&path);
+                let mut doc = Document::blank(
+                    Some(path),
+                    name,
+                    String::new(),
+                    TextDigest::of(b""),
+                    Language::Plain,
+                );
+                doc.set_preview(preview, base);
+                return doc;
+            }
+            Err(bytes) => bytes,
+        };
         let loaded = encoding::load(bytes, default_ending);
         let language = Language::from_path(&path);
         let name = file_name_of(&path);
@@ -366,7 +384,7 @@ impl Document {
             dirty_cache: Cell::new(None),
             markdown_view: MarkdownView::default(),
             preview: false,
-            image: None,
+            media: None,
             svg: None,
         }
     }
@@ -641,9 +659,9 @@ impl Document {
     /// A read-only document may be saved to a file other than its own: the (lossy) text is
     /// written as UTF-8 without a BOM with the document's line ending, and the document then
     /// becomes an ordinary UTF-8 document of the new file. Its own file stays refused.
-    /// A picture's tab is refused: Notewell never writes a picture (`document/image.rs`).
+    /// Pictures and models have no text to write, even under a new name.
     pub fn save_as(&mut self, platform: &dyn Platform, path: &Path) -> Result<(), SaveError> {
-        if self.image.is_some() {
+        if self.is_viewer_only() {
             return Err(self.read_only_error());
         }
         let own_file = self.path.as_deref().is_some_and(|own| {

@@ -56,14 +56,14 @@ fn find_bar_key(state: &AppState) -> u64 {
     state.find_replace_mode().hash(&mut h);
     state.find_generation().hash(&mut h);
     state.active_read_only().hash(&mut h);
-    state.active_is_image().hash(&mut h);
+    state.active_is_viewer_only().hash(&mut h);
     state.workspace().borrow().is_dark().hash(&mut h);
     h.finish()
 }
 
 fn build_bar(state: &AppState) -> Box<dyn Widget> {
     // A picture's tab has no text: the bar waits, hidden, for the next text tab.
-    if !state.find_open() || state.active_is_image() {
+    if !state.find_open() || state.active_is_viewer_only() {
         // An empty row has no height of its own.
         return Box::new(FlexRow::new());
     }

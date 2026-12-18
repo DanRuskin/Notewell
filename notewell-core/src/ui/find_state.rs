@@ -194,7 +194,7 @@ impl AppState {
     /// the search runs over the source, and an SVG in its Rendered view to its Source. A
     /// picture's tab has no text: the status bar says so and nothing opens.
     pub fn open_find(&self, replace: bool) {
-        if self.refuse_on_picture("Find") {
+        if self.refuse_on_preview("Find") {
             return;
         }
         let Some(active) = self.active() else {
@@ -275,7 +275,7 @@ impl AppState {
     /// step to the next / previous match of the kept query; with no query yet, open the bar
     /// (find, not replace) so one can be typed.
     pub fn find_again(&self, back: bool) {
-        if self.refuse_on_picture("Find") {
+        if self.refuse_on_preview("Find") {
             return;
         }
         if self.find_cells().query.borrow().is_empty() {
@@ -426,7 +426,7 @@ impl AppState {
     /// switches to Split so the caret it moves can be seen (an SVG to its Source). Refused on
     /// a picture's tab, which has no lines.
     pub fn open_goto(&self) {
-        if self.refuse_on_picture("Go to line") || self.active().is_none() {
+        if self.refuse_on_preview("Go to line") || self.active().is_none() {
             return;
         }
         let cells = self.find_cells();
@@ -494,7 +494,7 @@ impl AppState {
     fn active(&self) -> Option<Active> {
         let ws = self.workspace().borrow();
         ws.active_document()
-            .filter(|d| !d.is_image())
+            .filter(|d| !d.is_viewer_only())
             .map(|doc| Active {
                 id: doc_id(doc),
                 edit: doc.edit_state(),
@@ -533,17 +533,22 @@ impl AppState {
         }
     }
 
-    /// On a picture's tab, say that `what` needs text and return true.
-    fn refuse_on_picture(&self, what: &str) -> bool {
+    /// On a picture or model tab, explain why this command requires text.
+    fn refuse_on_preview(&self, what: &str) -> bool {
         let name = {
             let ws = self.workspace().borrow();
             ws.active_document()
-                .filter(|d| d.is_image())
-                .map(|d| d.name().to_owned())
+                .filter(|d| d.is_viewer_only())
+                .map(|d| {
+                    (
+                        d.name().to_owned(),
+                        if d.is_image() { "picture" } else { "3D model" },
+                    )
+                })
         };
         match name {
-            Some(name) => {
-                self.set_message(format!("{what} works on text; {name} is a picture"));
+            Some((name, kind)) => {
+                self.set_message(format!("{what} works on text; {name} is a {kind}"));
                 true
             }
             None => false,

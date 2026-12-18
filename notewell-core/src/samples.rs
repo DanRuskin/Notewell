@@ -39,6 +39,18 @@ pub const SAMPLE_PICTURES: &[(&str, &[u8])] = &[(
 
 /// Every sample file: its path below [`DEMO_ROOT`] and its contents. Add new sources here.
 pub const SAMPLE_FILES: &[(&str, &str)] = &[
+    (
+        "assets/samples/crystal.obj",
+        include_str!("../../assets/samples/crystal.obj"),
+    ),
+    (
+        "notewell-core/src/document/preview.rs",
+        include_str!("document/preview.rs"),
+    ),
+    (
+        "notewell-core/src/ui/model_viewer.rs",
+        include_str!("ui/model_viewer.rs"),
+    ),
     ("README.md", include_str!("../../README.md")),
     ("CLAUDE.md", include_str!("../../CLAUDE.md")),
     ("Cargo.toml", include_str!("../../Cargo.toml")),

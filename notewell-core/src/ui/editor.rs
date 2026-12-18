@@ -21,6 +21,7 @@
 //!   editor has no read-only mode and would write an edit back.
 //! - Markdown, Split: the source editor and a read-only `MarkdownView` side by side; the
 //!   preview is rebuilt whenever the buffer's content epoch moves.
+//! - A 3D mesh opens in a read-only model viewer (`model_viewer.rs`).
 //! - A picture's tab, and an SVG outside its Source view: the image viewer
 //!   (`image_viewer.rs`), which reads the document live, so a reload or an edit shows without
 //!   a rebuild. An SVG in its Source view is the code editor over its XML.
@@ -124,6 +125,7 @@ pub fn editor_key(state: &AppState) -> u64 {
         doc.language().hash(&mut h);
         doc.is_read_only().hash(&mut h);
         doc.shows_picture().hash(&mut h);
+        doc.model().is_some().hash(&mut h);
         if doc.language().is_markdown() {
             doc.markdown_view.hash(&mut h);
             // The pictures of the Rendered and Split views resolve against its folder, which
@@ -166,6 +168,11 @@ fn build_editor(state: &AppState) -> Box<dyn Widget> {
     let Some(shown) = shown else {
         return Box::new(EmptyHint::new(state.clone()));
     };
+    if state.active_model() {
+        return Box::new(
+            super::model_viewer::ModelViewer::new(state, shown.id).with_name("model-viewer"),
+        );
+    }
     if state.active_shows_picture() {
         return Box::new(ImageViewer::new(state, shown.id).with_name("image-viewer"));
     }

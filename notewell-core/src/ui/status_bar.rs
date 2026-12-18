@@ -119,6 +119,15 @@ impl StatusBar {
         let Some(doc) = ws.active_document() else {
             return Vec::new();
         };
+        if let Some(model) = doc.model() {
+            return vec![
+                (model.viewer.navigation.hint().to_owned(), None),
+                (model.format.to_ascii_uppercase(), None),
+                (format!("{} triangles", model.triangles()), None),
+                (file_size_text(model.file_len), None),
+                ("Read-only".to_owned(), None),
+            ];
+        }
         if doc.shows_picture() {
             return picture_items(doc);
         }

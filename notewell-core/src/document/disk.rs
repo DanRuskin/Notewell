@@ -70,14 +70,14 @@ impl Document {
         stamp: Option<FileStamp>,
         default_ending: LineEnding,
     ) {
-        if self.path.is_none() {
-            return;
+        let Some(path) = &self.path else { return };
+        let bytes = match super::Preview::open(path, bytes) {
+            Ok((preview, base)) => return self.reload_preview(preview, base, stamp),
+            Err(bytes) => bytes,
+        };
+        if self.media.take().is_some() {
+            self.language = crate::language::Language::from_path(path);
         }
-        if let Some(format) = crate::image_format::sniff(&bytes) {
-            self.reload_as_raster(format, bytes, stamp);
-            return;
-        }
-        self.stop_being_a_picture();
         // The text is made in the bytes' buffer, which becomes the editor's (no copy).
         let loaded = encoding::load(bytes, default_ending);
         let decoded = loaded.decoded;
@@ -126,7 +126,7 @@ impl Document {
     /// A picture's tab has nothing to save, so it stays clean.
     pub(crate) fn keep_open(&mut self) {
         self.disk = DiskState::DeletedKept;
-        self.format_changed = self.image.is_none();
+        self.format_changed = !self.is_viewer_only();
     }
 }
 

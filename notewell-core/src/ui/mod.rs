@@ -81,6 +81,7 @@ pub mod gutter;
 pub mod image_paths;
 pub mod image_viewer;
 pub mod kit;
+mod model_viewer;
 pub mod recent_menu;
 pub mod rendered;
 pub mod snippet_menu;

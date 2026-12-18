@@ -17,6 +17,7 @@ description = "Target-agnostic core of Notewell: documents, encodings, highlight
 
 [dependencies]
 agg-gui = { workspace = true }
+agg-view3d = { path = "../../agg-gui/agg-view3d" }
 web-time = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

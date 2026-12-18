@@ -24,6 +24,14 @@ Notewell's own source code.
   the pointer (or `+` / `-`, `1` for 100% and `0` to fit), dragged to pan, sharp pixels when
   zoomed in and a checkerboard behind transparency. Pictures are only shown, never written. An
   SVG opens rendered, with a Source view of its text you can edit.
+- **3D models** — open an STL, OBJ, OFF or PLY mesh in a read-only tab. Try
+  `assets/samples/crystal.obj` in the demo. Drag to orbit, Shift-drag to pan and scroll
+  to zoom. Click a face, edge or corner of the cube to align the view. The buttons
+  around it include rotate, pan and zoom modes. **Nav** or **N** toggles the overlay.
+  **Fit** resets the camera. **X-ray** shows internal surfaces. **Peel** sorts
+  transparent layers by depth. Each tab keeps its view while you switch files.
+  Geometry previews omit textures and materials. PLY support covers ASCII and
+  little-endian files with float XYZ and triangle or polygon faces.
 - **Drop files** on the window to open them (in the browser too, where Open shows the
   browser's file picker).
 - **Folder sidebar** — the folder you are working in, as a tree (Ctrl+B to hide).

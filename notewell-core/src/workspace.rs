@@ -606,8 +606,8 @@ impl Workspace {
     /// Save tab `index`; `ask` forces the save dialog (save-as).
     ///
     /// A read-only tab refuses a plain save but may be saved as another file, except a
-    /// picture's tab, which refuses both before any dialog: Notewell never writes a picture
-    /// (`document/image.rs`), and a copy of one is the file manager's job. Save-as onto a
+    /// picture or model tab, which refuses both before any dialog
+    /// (`document/preview.rs`). Save-as onto a
     /// file another tab has open closes that tab when it is clean (after the write succeeds),
     /// and is refused with [`SaveError::OpenInAnotherTab`] when it has unsaved changes.
     pub fn save_at(
@@ -620,7 +620,7 @@ impl Workspace {
         let Some(doc) = self.documents.get(index) else {
             return Ok(SaveOutcome::Cancelled);
         };
-        if doc.is_image() {
+        if doc.is_viewer_only() {
             let reason = doc.read_only_reason().unwrap_or("read-only").to_owned();
             return Err(SaveError::ReadOnly(reason));
         }

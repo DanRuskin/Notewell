@@ -14,7 +14,7 @@ members = ["notewell-core", "notewell-native", "notewell-web"]
 default-members = ["notewell-core", "notewell-native"]
 
 [workspace.package]
-version = "0.1.2"
+version = "0.1.3"
 edition = "2021"
 # wgpu (under the shells) needs 1.87; agg-rust (a path dependency of agg-gui) needs 1.88.
 rust-version = "1.88"

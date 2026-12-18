@@ -291,6 +291,8 @@ impl Widget for FolderTree {
                 } else {
                     fa::FOLDER
                 }
+            } else if agg_view3d::mesh_extension(std::path::Path::new(&row.name)).is_some() {
+                fa::CUBE
             } else if is_picture_name(&row.name) {
                 fa::FILE_IMAGE_O
             } else if Language::from_file_name(&row.name) == Language::Plain {

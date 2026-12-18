@@ -14,6 +14,7 @@
 //! - for a Markdown tab only, a segmented Rendered / Source / Split switch on the right; for
 //!   an SVG, a Rendered / Source switch (the picture, or its XML in the editor).
 //!
+//! On a model tab the 3D controls replace Save, Find and Word wrap.
 //! On a picture's tab Save and Find are greyed out: Notewell never writes a picture, and a
 //! picture has no text to search (`image_viewer.rs`).
 //!
@@ -76,6 +77,10 @@ fn toolbar_key(state: &AppState) -> u64 {
     ws.is_dark().hash(&mut h);
     ws.sidebar_visible().hash(&mut h);
     ws.active_document()
+        .and_then(|d| d.model())
+        .is_some()
+        .hash(&mut h);
+    ws.active_document()
         .filter(|d| d.language().is_markdown() || d.is_svg())
         .map(|d| (d.markdown_view, d.is_svg()))
         .hash(&mut h);
@@ -99,6 +104,7 @@ fn build_row(state: &AppState) -> Box<dyn Widget> {
         let svg_view = doc.filter(|d| d.is_svg()).map(|d| d.markdown_view);
         (ws.is_dark(), ws.sidebar_visible(), view, svg_view)
     };
+    let model = state.active_model();
     let cmd = agg_gui::platform::primary_modifier_label();
     let mut row = FlexRow::new()
         .with_gap(2.0)
@@ -128,43 +134,47 @@ fn build_row(state: &AppState) -> Box<dyn Widget> {
         format!("Open folder ({cmd}+Shift+O)"),
         |s| s.open_folder_dialog(),
     ));
-    add(Box::new(
-        toggle(state, fa::FLOPPY_O, format!("Save ({cmd}+S)"), |s| {
-            s.save_active()
-        })
-        .with_active_fn(|| false)
-        .with_enabled_fn(not_a_picture(state)),
-    ));
+    if !model {
+        add(Box::new(
+            toggle(state, fa::FLOPPY_O, format!("Save ({cmd}+S)"), |s| {
+                s.save_active()
+            })
+            .with_active_fn(|| false)
+            .with_enabled_fn(has_text(state)),
+        ));
+    }
     add(button(
         state,
         fa::FILES_O,
         format!("Save all ({cmd}+Alt+S)"),
         |s| s.save_all(),
     ));
-    add(separator());
-    add(Box::new(
-        toggle(state, fa::SEARCH, format!("Find ({cmd}+F)"), |s| {
-            s.open_find(false)
-        })
-        .with_active_fn(|| false)
-        .with_enabled_fn(not_a_picture(state)),
-    ));
-    if state.platform().snippets_folder().is_some() {
-        let snippets =
-            toggle(state, fa::CODE, "Snippets".to_owned(), |_| {}).with_active_fn(|| false);
+    if !model {
+        add(separator());
         add(Box::new(
-            SnippetMenuButton::new(state, snippets).with_name("snippets-button"),
+            toggle(state, fa::SEARCH, format!("Find ({cmd}+F)"), |s| {
+                s.open_find(false)
+            })
+            .with_active_fn(|| false)
+            .with_enabled_fn(has_text(state)),
         ));
+        if state.platform().snippets_folder().is_some() {
+            let snippets =
+                toggle(state, fa::CODE, "Snippets".to_owned(), |_| {}).with_active_fn(|| false);
+            add(Box::new(
+                SnippetMenuButton::new(state, snippets).with_name("snippets-button"),
+            ));
+        }
+        add(separator());
+        let wrap = toggle(state, fa::LEVEL_DOWN, "Word wrap".to_owned(), |s| {
+            s.toggle_word_wrap()
+        })
+        .with_active_fn({
+            let s = state.clone();
+            move || s.workspace().borrow().word_wrap()
+        });
+        add(Box::new(wrap));
     }
-    add(separator());
-    let wrap = toggle(state, fa::LEVEL_DOWN, "Word wrap".to_owned(), |s| {
-        s.toggle_word_wrap()
-    })
-    .with_active_fn({
-        let s = state.clone();
-        move || s.workspace().borrow().word_wrap()
-    });
-    add(Box::new(wrap));
     let theme_icon = if dark { fa::MOON_O } else { fa::SUN_O };
     let theme_button =
         toggle(state, theme_icon, "Theme".to_owned(), |_| {}).with_active_fn(|| false);
@@ -174,6 +184,21 @@ fn build_row(state: &AppState) -> Box<dyn Widget> {
     // An empty row as the flexible filler: it has no height of its own (a `Spacer` would
     // take the whole height the column offers).
     row.push(Box::new(FlexRow::new()), 1.0);
+    if model {
+        for action in agg_view3d::ViewAction::ALL {
+            let (s, active) = (state.clone(), state.clone());
+            let button = Button::new(action.label(), Arc::clone(&state.fonts().ui))
+                .with_font_size(12.)
+                .with_compact()
+                .with_name(action.label())
+                .with_ghost()
+                .with_focus_on_click(false)
+                .with_tooltip(action.hint())
+                .with_active_fn(move || active.model_action_active(action))
+                .on_click(move || s.model_action(action));
+            row.push(Box::new(button), 0.);
+        }
+    }
     if let Some(view) = markdown_view {
         let selected = Rc::new(Cell::new(
             VIEWS.iter().position(|v| *v == view).unwrap_or(0),
@@ -237,10 +262,10 @@ fn toggle(
         .on_click(move || action(&s))
 }
 
-/// Whether the active tab is not a picture's (Save and Find are enabled).
-fn not_a_picture(state: &AppState) -> impl Fn() -> bool + 'static {
+/// Whether Save and Find are enabled on this tab.
+fn has_text(state: &AppState) -> impl Fn() -> bool + 'static {
     let s = state.clone();
-    move || !s.active_is_image()
+    move || !s.active_is_viewer_only()
 }
 
 /// A flat icon button that never lights up.
