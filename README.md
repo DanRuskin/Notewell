@@ -68,6 +68,23 @@ cargo run --release -p notewell-native -- path/to/a/folder-or-file
 On macOS you can double-click `run-mac.command` (or run `./run-mac.command [PATH...]`);
 on Windows, double-click `run-windows.cmd` (or run `run-windows.cmd [PATH...]`).
 
+### Measuring desktop startup
+
+After building, run the executable directly to exclude Cargo's build checks. In PowerShell
+from this folder, run
+
+```powershell
+$env:AGG_GUI_TRACE_STARTUP = '1'
+.\target\release\notewell.exe
+Remove-Item Env:AGG_GUI_TRACE_STARTUP
+```
+
+On macOS or Linux, run `AGG_GUI_TRACE_STARTUP=1 ./target/release/notewell`.
+The shell prints the graphics backend and adapter, plus cumulative times from shell
+initialization through window creation, GPU setup, app construction (including session
+restore), renderer setup, window display and first frame presentation. The last two can
+occur in either order when the OS allows drawing to a hidden window.
+
 ## Keyboard
 
 | Keys | Action |
