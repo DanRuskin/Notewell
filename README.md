@@ -25,8 +25,9 @@ Notewell's own source code.
   zoomed in and a checkerboard behind transparency. Pictures are only shown, never written. An
   SVG opens rendered, with a Source view of its text you can edit.
 - **3D models** — open an STL, OBJ, OFF or PLY mesh in a read-only tab. Try
-  `assets/samples/crystal.obj` in the demo. Drag to orbit, Shift-drag to pan and scroll
-  to zoom. Click a face, edge or corner of the cube to align the view. The buttons
+  `assets/samples/crystal.obj` in the demo. Drag to orbit, middle-drag to pan and scroll
+  to zoom. Command/Ctrl-drag or right-drag rotates from any tool. Add Shift to pan
+  or Option/Alt to zoom. Release to restore the selected tool. Click a face, edge or corner of the cube to align the view. The buttons
   around it include rotate, pan and zoom modes. **Nav** or **N** toggles the overlay.
   **Fit** resets the camera. **X-ray** shows internal surfaces. **Peel** sorts
   transparent layers by depth. Each tab keeps its view while you switch files.

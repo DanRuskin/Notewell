@@ -24,7 +24,9 @@ jobs:
 
       - name: Clone agg-gui siblings
         run: |
-          git clone --depth 1 https://github.com/larsbrubaker/agg-gui.git ../agg-gui
+          git init -q ../agg-gui
+          git -C ../agg-gui fetch --depth 1 https://github.com/larsbrubaker/agg-gui.git 66eecc6a16c40993d7b835b8d9274d54cc5bb177
+          git -C ../agg-gui checkout -q --detach FETCH_HEAD
           git clone --depth 1 https://github.com/larsbrubaker/agg-rust.git ../agg-rust
           git clone --depth 1 https://github.com/larsbrubaker/tess2-rust.git ../tess2-rust
 

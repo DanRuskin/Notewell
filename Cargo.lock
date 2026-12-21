@@ -166,7 +166,7 @@ version = "2.0.0"
 
 [[package]]
 name = "agg-view3d"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "agg-gui",
  "agg-gui-wgpu",
@@ -4177,7 +4177,7 @@ dependencies = [
 
 [[package]]
 name = "tess2-rust"
-version = "1.2.1"
+version = "1.2.2"
 
 [[package]]
 name = "thiserror"
@@ -5834,11 +5834,3 @@ dependencies = [
  "syn 3.0.10",
  "winnow 1.0.5",
 ]
-
-[[patch.unused]]
-name = "manifold-rust"
-version = "0.19.8"
-
-[[patch.unused]]
-name = "ni-payload"
-version = "0.1.0"

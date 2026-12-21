@@ -197,3 +197,26 @@ fn the_navigation_ring_and_toolbar_control_the_same_model() {
     click_projection(&mut h);
     assert!(!is_on(&h, ViewAction::Ortho));
 }
+
+#[test]
+fn camera_shortcuts_are_temporary_in_a_model_tab() {
+    use agg_view3d::navigation::NavigationMode::{Rotate, Scale, Translate};
+    let mut h = harness();
+    let r = h.rect("model-viewer");
+    let (x, y) = h.shell(r.x + r.width / 2., r.y + r.height / 2.);
+    let mode = |h: &Harness| active(h, |d| d.model().unwrap().viewer.navigation.active_mode());
+    for (shift, alt, expected) in [(true, false, Translate), (false, true, Scale)] {
+        let mods = Modifiers {
+            meta: true,
+            shift,
+            alt,
+            ctrl: false,
+        };
+        h.app.on_mouse_down_clicks(x, y, MouseButton::Left, mods, 1);
+        assert_eq!(mode(&h), expected);
+        h.app.on_mouse_move(x + 25., y + 15.);
+        h.app
+            .on_mouse_up(x + 25., y + 15., MouseButton::Left, Modifiers::default());
+        assert_eq!(mode(&h), Rotate);
+    }
+}
