@@ -59,11 +59,7 @@ impl AppState {
 
     /// Reload the snippets when a file saved since the last look is directly in the snippets
     /// folder (from `sync_frame`, every frame: cheap while nothing was saved).
-    pub(super) fn reload_snippets_after_saves(&self) {
-        let saved = self.workspace().borrow_mut().take_saved_paths();
-        if saved.is_empty() {
-            return;
-        }
+    pub(super) fn reload_snippets_after_saves(&self, saved: &[std::path::PathBuf]) {
         let platform = self.platform();
         let Some(folder) = platform.snippets_folder() else {
             return;

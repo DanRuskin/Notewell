@@ -10,10 +10,11 @@
 mod common;
 
 use agg_gui::clock;
-use agg_gui::DocumentTabs;
+use agg_gui::{DocumentTabs, Widget};
 use common::{Harness, DESKTOP, NARROW};
 use notewell_core::samples::demo_platform;
 use notewell_core::ui::disk_state::{DiskQuestion, DISK_POLL};
+use notewell_core::ui::folder_tree::FolderTree;
 use notewell_core::{DiskState, MemoryPlatform, Platform};
 use std::path::Path;
 
@@ -555,4 +556,54 @@ fn reload_on_a_clean_tab_needs_no_confirm() {
     assert_eq!(h.active_text(), big + "theirs\n");
     assert_eq!(disk_state(&h), DiskState::InSync);
     assert!(!h.has("disk-banner"));
+}
+
+#[test]
+fn sidebar_tracks_external_changes_in_root_and_expanded_folders() {
+    let _clock = clock::scoped_virtual(None);
+    let mut h = Harness::new(DESKTOP);
+    let tree = |h: &Harness| h.widget::<FolderTree>("FolderTree").row_paths();
+    let row = h
+        .widget::<FolderTree>("FolderTree")
+        .row_center(Path::new("/notewell/notewell-core"))
+        .unwrap();
+    let rect = h.rect("folder-tree");
+    let (x, y) = h.shell(rect.x + row.x, rect.y + row.y);
+    h.click_at(x, y, agg_gui::MouseButton::Left);
+    assert!(!h.state.check_disk_now());
+    assert_eq!(
+        h.widget::<FolderTree>("FolderTree").next_draw_deadline(),
+        Some(clock::now() + DISK_POLL)
+    );
+    let nested = Path::new("/notewell/notewell-core/new.txt");
+    h.platform.insert_file(NOTES, "root");
+    h.platform.insert_file(nested, "nested");
+    assert!(!h.state.poll_disk());
+    clock::advance(DISK_POLL);
+    assert!(h.state.poll_disk());
+    assert!(agg_gui::animation::layout_requested());
+    h.settle();
+    assert!(tree(&h).contains(&NOTES.into()));
+    assert!(tree(&h).contains(&nested.into()));
+    assert!(h.platform.remove_file(NOTES));
+    assert!(h.platform.remove_file(nested));
+    clock::advance(DISK_POLL);
+    h.settle();
+    assert!(!tree(&h).contains(&NOTES.into()));
+    assert!(!tree(&h).contains(&nested.into()));
+    assert!(!h.state.check_disk_now());
+}
+
+#[test]
+fn sidebar_shows_a_new_save_before_the_next_poll() {
+    let _clock = clock::scoped_virtual(None);
+    let mut h = Harness::new(DESKTOP);
+    h.state.new_tab();
+    h.platform.queue_save_path(Some(NOTES.into()));
+    h.state.save_active_as();
+    h.settle();
+    assert!(h
+        .widget::<FolderTree>("FolderTree")
+        .row_center(Path::new(NOTES))
+        .is_some());
 }

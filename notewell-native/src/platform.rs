@@ -151,10 +151,12 @@ impl Platform for NativePlatform {
         let mut entries = Vec::new();
         for entry in std::fs::read_dir(path)? {
             let entry = entry?;
-            // `metadata` follows symlinks, so a link to a folder lists as a folder.
-            let is_dir = std::fs::metadata(entry.path())
-                .map(|m| m.is_dir())
-                .unwrap_or(false);
+            // Use the directory entry on each poll. Only follow links (or fall back
+            // when the file type is unavailable) with a separate metadata lookup.
+            let is_dir = match entry.file_type() {
+                Ok(kind) if !kind.is_symlink() => kind.is_dir(),
+                _ => std::fs::metadata(entry.path()).is_ok_and(|m| m.is_dir()),
+            };
             entries.push(DirEntry {
                 name: entry.file_name().to_string_lossy().into_owned(),
                 is_dir,
@@ -441,6 +443,36 @@ mod tests {
         assert_eq!(new.file_name().expect("name"), "b.txt");
         assert!(!new.to_string_lossy().contains(".."));
         std::fs::remove_dir_all(&dir).expect("clean up");
+    }
+
+    #[test]
+    fn sidebar_tracks_files_created_and_removed_on_disk() {
+        use agg_gui::{Size, Widget};
+        use notewell_core::ui::folder_tree::FolderTree;
+        use notewell_core::{install_theme_and_fonts, AppState, Workspace};
+
+        let dir = scratch("sidebar");
+        let file = dir.join("external.txt");
+        let mut workspace = Workspace::new();
+        workspace.set_sidebar_root(Some(dir.clone()));
+        let state = AppState::new(
+            workspace,
+            std::rc::Rc::new(NativePlatform::new()),
+            install_theme_and_fonts(1.0).expect("fonts"),
+        );
+        let mut tree = FolderTree::new(state.clone());
+        let size = Size::new(200.0, 400.0);
+        tree.layout(size);
+        assert!(tree.row_paths().is_empty());
+        std::fs::write(&file, "external").expect("create");
+        assert!(state.check_disk_now());
+        tree.layout(size);
+        assert_eq!(tree.row_paths(), vec![file.clone()]);
+        std::fs::remove_file(file).expect("remove");
+        assert!(state.check_disk_now());
+        tree.layout(size);
+        assert!(tree.row_paths().is_empty());
+        std::fs::remove_dir(dir).expect("clean up");
     }
 
     #[test]

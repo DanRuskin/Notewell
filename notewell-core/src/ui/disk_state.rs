@@ -23,7 +23,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 use std::time::Duration;
 
 use agg_gui::clock;
@@ -61,6 +61,8 @@ enum AfterAnswer {
 /// The poll clock and the sheet's state.
 pub(super) struct DiskCells {
     last_poll: Cell<Option<Instant>>,
+    /// Only the mounted sidebar needs polling.
+    pub(super) listings: RefCell<Weak<super::folder_tree::Listings>>,
     question: RefCell<Option<DiskQuestion>>,
     sheet_visible: Rc<Cell<bool>>,
     sheet_version: Cell<u64>,
@@ -77,6 +79,7 @@ impl Default for DiskCells {
     fn default() -> DiskCells {
         DiskCells {
             last_poll: Cell::new(None),
+            listings: RefCell::default(),
             question: RefCell::new(None),
             sheet_visible: Rc::new(Cell::new(false)),
             sheet_version: Cell::new(0),
@@ -99,7 +102,15 @@ pub struct DiskBannerInfo {
 }
 
 impl AppState {
-    /// Look at the files under the open tabs if [`DISK_POLL`] has passed since the last time
+    /// Wake the idle shell for the sidebar even when there is no blinking caret.
+    pub(super) fn next_disk_poll(&self) -> Option<Instant> {
+        self.disk_cells()
+            .last_poll
+            .get()
+            .map(|last| last + DISK_POLL)
+    }
+
+    /// Check open files and sidebar listings if [`DISK_POLL`] has passed since the last time
     /// (see the module header). Returns whether anything changed.
     pub fn poll_disk(&self) -> bool {
         let cells = self.disk_cells();
@@ -111,15 +122,16 @@ impl AppState {
         self.check_disk_now()
     }
 
-    /// Look at the files under the open tabs now. Returns whether anything changed.
+    /// Check open files and sidebar listings now. Returns whether anything changed.
     pub fn check_disk_now(&self) -> bool {
         self.disk_cells().last_poll.set(Some(clock::now()));
         let report = self.workspace().borrow_mut().check_disk(&**self.platform());
         let pictures = self.check_pictures();
+        let sidebar = self.refresh_sidebar();
         if report.any || pictures {
             changed();
         }
-        report.any || pictures
+        report.any || pictures || sidebar
     }
 
     /// Look at the failed pictures of the views on screen (see the module header); moves the

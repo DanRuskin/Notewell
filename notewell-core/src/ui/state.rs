@@ -228,7 +228,11 @@ impl AppState {
     pub fn sync_frame(&self) {
         self.poll_system_theme();
         self.poll_disk();
-        self.reload_snippets_after_saves();
+        let saved = self.workspace.borrow_mut().take_saved_paths();
+        if !saved.is_empty() {
+            self.refresh_sidebar();
+            self.reload_snippets_after_saves(&saved);
+        }
         let title = {
             let mut ws = self.workspace.borrow_mut();
             ws.pin_edited_previews();
