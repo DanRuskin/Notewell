@@ -8,6 +8,8 @@
 //! document's row is highlighted. When the workspace's sidebar root changes the tree starts
 //! over from the new root. Entries named exactly `.git` (a repository's internals, or a
 //! submodule's pointer file) are not listed; `.github`, `.gitignore` and the like are.
+//! A right-click on a row or on the header opens its menu (`folder_tree_menu.rs`) and does
+//! nothing else; the row the menu is for keeps the hover fill while it is open.
 //! A file named like a picture (a raster's extension, or `.svg`) gets the picture icon; the
 //! tab it opens decides by the file's content (`image_format.rs`).
 
@@ -16,10 +18,11 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use agg_gui::{
-    DrawCtx, Event, EventResult, FlexColumn, HAnchor, MouseButton, Point, Rect, ScrollView, Size,
-    VAnchor, Widget, WidgetBase,
+    DrawCtx, Event, EventResult, FlexColumn, HAnchor, MouseButton, NamedTarget, Point, Rect,
+    ScrollView, Size, VAnchor, Widget, WidgetBase,
 };
 
+use super::folder_tree_menu::{Target, TargetKind, TreeMenu};
 use super::kit::{elide, fill_rect, text_left};
 use super::state::AppState;
 use crate::fonts::fa;
@@ -61,7 +64,9 @@ pub fn build_sidebar(state: &AppState) -> Box<dyn Widget> {
             .with_panel_bg()
             .with_h_anchor(HAnchor::STRETCH)
             .with_v_anchor(VAnchor::STRETCH)
-            .add(Box::new(SidebarHeader::new(state.clone())))
+            .add(Box::new(
+                SidebarHeader::new(state.clone()).with_name("sidebar-header"),
+            ))
             .add_flex(Box::new(tree), 1.0)
             .with_name("sidebar"),
     )
@@ -73,6 +78,7 @@ struct SidebarHeader {
     children: Vec<Box<dyn Widget>>,
     base: WidgetBase,
     state: AppState,
+    menu: TreeMenu,
 }
 
 impl SidebarHeader {
@@ -84,7 +90,13 @@ impl SidebarHeader {
             children: Vec::new(),
             base,
             state,
+            menu: TreeMenu::new(),
         }
+    }
+
+    fn with_name(mut self, name: &str) -> SidebarHeader {
+        self.base.name = Some(name.to_owned());
+        self
     }
 }
 
@@ -96,6 +108,7 @@ impl Widget for SidebarHeader {
     }
 
     fn paint(&mut self, ctx: &mut dyn DrawCtx) {
+        self.menu.sync_root_origin(ctx);
         let v = ctx.visuals();
         let (w, h) = (self.bounds.width, self.bounds.height);
         fill_rect(ctx, Rect::new(0.0, 0.0, w, 1.0), v.separator);
@@ -123,8 +136,54 @@ impl Widget for SidebarHeader {
         text_left(ctx, &font, 11.5, &label, x, h / 2.0);
     }
 
-    fn on_event(&mut self, _event: &Event) -> EventResult {
-        EventResult::Ignored
+    fn on_event(&mut self, event: &Event) -> EventResult {
+        if let Some((result, _)) = self.menu.on_event(&self.state, event) {
+            return result;
+        }
+        let Event::MouseDown {
+            pos,
+            button: MouseButton::Right,
+            ..
+        } = event
+        else {
+            return EventResult::Ignored;
+        };
+        let root = self
+            .state
+            .workspace()
+            .borrow()
+            .sidebar_root()
+            .map(Path::to_path_buf);
+        let Some(root) = root else {
+            return EventResult::Ignored;
+        };
+        let target = Target {
+            kind: TargetKind::Root,
+            path: root.clone(),
+            root,
+        };
+        self.menu.open(&self.state, target, *pos);
+        EventResult::Consumed
+    }
+
+    fn has_active_modal(&self) -> bool {
+        self.menu.is_open()
+    }
+
+    fn hit_test_global_overlay(&self, _local_pos: Point) -> bool {
+        self.menu.is_open()
+    }
+
+    fn keeps_focus_on_press(&self) -> bool {
+        self.menu.keeps_focus_on_press()
+    }
+
+    fn paint_global_overlay(&mut self, ctx: &mut dyn DrawCtx) {
+        self.menu.paint(&self.state, ctx);
+    }
+
+    fn find_named_targets(&self, name: &str, out: &mut Vec<NamedTarget>) {
+        self.menu.named_targets(name, out);
     }
 }
 
@@ -139,6 +198,7 @@ pub struct FolderTree {
     listings: HashMap<PathBuf, Vec<DirEntry>>,
     rows: Vec<Row>,
     hover: Option<usize>,
+    menu: TreeMenu,
 }
 
 impl FolderTree {
@@ -155,6 +215,7 @@ impl FolderTree {
             listings: HashMap::new(),
             rows: Vec::new(),
             hover: None,
+            menu: TreeMenu::new(),
         }
     }
 
@@ -227,17 +288,42 @@ impl FolderTree {
         (i < self.rows.len()).then_some(i)
     }
 
+    /// Expand the folder at `path`, or collapse it when it is expanded.
+    fn toggle(&mut self, path: PathBuf) {
+        if !self.expanded.remove(&path) {
+            // List again on every expand so the folder shows what is there now.
+            self.listings.remove(&path);
+            self.expanded.insert(path);
+        }
+        agg_gui::animation::request_layout();
+    }
+
+    /// Open the menu for the row at `index`, at `pos` (where it was right-clicked).
+    fn open_menu(&mut self, index: usize, pos: Point) {
+        let Some(root) = self.root.clone() else {
+            return;
+        };
+        let row = &self.rows[index];
+        let kind = if row.is_dir {
+            TargetKind::Folder {
+                expanded: row.expanded,
+            }
+        } else {
+            TargetKind::File
+        };
+        let target = Target {
+            kind,
+            path: row.path.clone(),
+            root,
+        };
+        self.hover = None;
+        self.menu.open(&self.state, target, pos);
+    }
+
     fn on_press(&mut self, index: usize) {
         let row = self.rows[index].clone();
         if row.is_dir {
-            if row.expanded {
-                self.expanded.remove(&row.path);
-            } else {
-                // List again on every expand so the folder shows what is there now.
-                self.listings.remove(&row.path);
-                self.expanded.insert(row.path);
-            }
-            agg_gui::animation::request_layout();
+            self.toggle(row.path);
         } else if agg_gui::event::current_click_count() >= 2 {
             self.state.open_pinned(&row.path);
         } else {
@@ -256,6 +342,7 @@ impl Widget for FolderTree {
     }
 
     fn paint(&mut self, ctx: &mut dyn DrawCtx) {
+        self.menu.sync_root_origin(ctx);
         let v = ctx.visuals();
         let font = Arc::clone(&self.state.fonts().ui);
         let active = self
@@ -269,9 +356,13 @@ impl Widget for FolderTree {
             let top = h - i as f64 * ROW_HEIGHT;
             let r = Rect::new(0.0, top - ROW_HEIGHT, w, ROW_HEIGHT);
             let cy = r.y + ROW_HEIGHT / 2.0;
-            if active.as_deref() == Some(row.path.as_path()) {
+            let is_active = active.as_deref() == Some(row.path.as_path());
+            if is_active {
                 fill_rect(ctx, r, v.selection_bg);
-            } else if self.hover == Some(i) {
+            }
+            // Over the active row's fill too, so its menu's row shows as well.
+            let has_menu = self.menu.path() == Some(row.path.as_path());
+            if has_menu || (self.hover == Some(i) && !is_active) {
                 fill_rect(ctx, r, v.widget_bg_hovered.with_alpha(0.6));
             }
             let mut x = LEFT_PAD + row.depth as f64 * INDENT;
@@ -310,6 +401,12 @@ impl Widget for FolderTree {
     }
 
     fn on_event(&mut self, event: &Event) -> EventResult {
+        if let Some((result, toggled)) = self.menu.on_event(&self.state, event) {
+            if let Some(folder) = toggled {
+                self.toggle(folder);
+            }
+            return result;
+        }
         match event {
             Event::MouseMove { pos } => {
                 let hover = self.row_at(*pos);
@@ -336,13 +433,44 @@ impl Widget for FolderTree {
                 }
                 None => EventResult::Ignored,
             },
+            Event::MouseDown {
+                pos,
+                button: MouseButton::Right,
+                ..
+            } => match self.row_at(*pos) {
+                Some(i) => {
+                    self.open_menu(i, *pos);
+                    EventResult::Consumed
+                }
+                None => EventResult::Ignored,
+            },
             _ => EventResult::Ignored,
         }
+    }
+
+    fn has_active_modal(&self) -> bool {
+        self.menu.is_open()
+    }
+
+    fn hit_test_global_overlay(&self, _local_pos: Point) -> bool {
+        self.menu.is_open()
+    }
+
+    fn keeps_focus_on_press(&self) -> bool {
+        self.menu.keeps_focus_on_press()
+    }
+
+    fn paint_global_overlay(&mut self, ctx: &mut dyn DrawCtx) {
+        self.menu.paint(&self.state, ctx);
+    }
+
+    fn find_named_targets(&self, name: &str, out: &mut Vec<NamedTarget>) {
+        self.menu.named_targets(name, out);
     }
 }
 
 /// The last component of a folder path (the whole path for a root like `C:\` or `/`).
-fn folder_name(path: &Path) -> String {
+pub(super) fn folder_name(path: &Path) -> String {
     path.file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_else(|| path.display().to_string())

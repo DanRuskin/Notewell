@@ -26,6 +26,7 @@ use std::path::{Component, Path, PathBuf};
 
 use crate::snippets::LocalDateTime;
 
+mod desktop;
 mod dropped;
 mod snippet_source;
 
@@ -188,6 +189,24 @@ pub trait Platform {
         let _ = in_use;
         Vec::new()
     }
+    /// Whether there is a desktop to hand a path to: a file manager
+    /// ([`show_in_file_manager`](Self::show_in_file_manager)) and default apps
+    /// ([`open_in_default_app`](Self::open_in_default_app)). The sidebar's menu lists its
+    /// entries for them only when there is. `false` by default, as in a browser.
+    fn can_show_in_file_manager(&self) -> bool {
+        false
+    }
+    /// Show the file or folder at `path` in the system's file manager, selected where the
+    /// file manager can. `Ok` means it was asked to; a path that no longer exists is an
+    /// [`io::ErrorKind::NotFound`] error. The default refuses.
+    fn show_in_file_manager(&self, path: &Path) -> io::Result<()> {
+        Err(no_desktop(path))
+    }
+    /// Open the file at `path` in the app the system opens such files with, with the errors
+    /// of [`show_in_file_manager`](Self::show_in_file_manager). The default refuses.
+    fn open_in_default_app(&self, path: &Path) -> io::Result<()> {
+        Err(no_desktop(path))
+    }
     /// The local date and time now, which snippet date variables read (`snippets/`). The
     /// default knows no time zone and reports UTC; the shells report the local zone.
     fn local_date_time(&self) -> LocalDateTime {
@@ -303,6 +322,8 @@ pub struct MemoryPlatform {
     links: RefCell<BTreeMap<String, String>>,
     /// The fixed clock and snippet files the tests set (`platform/snippet_source.rs`).
     snippets: RefCell<snippet_source::SnippetSource>,
+    /// The paths handed to the desktop the tests turned on (`platform/desktop.rs`).
+    desktop: RefCell<desktop::DesktopRecord>,
 }
 
 impl MemoryPlatform {
@@ -479,6 +500,18 @@ impl Platform for MemoryPlatform {
 
     fn release_imported_files(&self, in_use: &dyn Fn(&Path) -> bool) -> Vec<PathBuf> {
         self.release_dropped(in_use)
+    }
+
+    fn can_show_in_file_manager(&self) -> bool {
+        self.desktop.borrow().allowed
+    }
+
+    fn show_in_file_manager(&self, path: &Path) -> io::Result<()> {
+        self.record_shown(path)
+    }
+
+    fn open_in_default_app(&self, path: &Path) -> io::Result<()> {
+        self.record_opened(path)
     }
 
     fn local_date_time(&self) -> LocalDateTime {
@@ -680,6 +713,14 @@ pub fn too_large(path: &Path, cap: u64) -> io::Error {
     io::Error::new(
         io::ErrorKind::InvalidData,
         format!("{} is larger than {cap} bytes", path.display()),
+    )
+}
+
+/// The error of handing `path` to a desktop where there is none.
+fn no_desktop(path: &Path) -> io::Error {
+    io::Error::new(
+        io::ErrorKind::Unsupported,
+        format!("{} has no desktop to go to here", path.display()),
     )
 }
 

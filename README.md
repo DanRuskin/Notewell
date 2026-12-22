@@ -36,6 +36,8 @@ Notewell's own source code.
 - **Drop files** on the window to open them (in the browser too, where Open shows the
   browser's file picker).
 - **Folder sidebar** — the folder you are working in, as a tree (Ctrl+B to hide).
+  Right-click a file or folder to copy its path or name, show it in your file manager or open
+  it in its default app.
 - **Your files stay yours** — encoding (UTF-8, UTF-8 with BOM, UTF-16) and line endings
   (LF, CRLF, CR) are kept on save and shown in the status bar; a file that is not valid text
   opens read-only, and saves replace the file only once the new copy is fully written.

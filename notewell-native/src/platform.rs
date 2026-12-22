@@ -13,7 +13,8 @@
 //! exists, see `main.rs`). A new file that must not replace one (a new snippet file) is made
 //! with `OpenOptions::create_new`, so the check and the creation are one step
 //! (`create_new_file`). The user's snippet files, their folder and the local time for the
-//! snippet date variables come from `snippet_files.rs`.
+//! snippet date variables come from `snippet_files.rs`; the file manager and the default apps are
+//! started by `desktop.rs`.
 //!
 //! A Markdown picture is read with [`Platform::read_picture`], stricter than `read_file`: the
 //! last path component must not be a link (`symlink_metadata`), since a link in a document's
@@ -37,7 +38,7 @@ use notewell_core::platform::{lexical_normalize, not_a_regular_file, sort_entrie
 use notewell_core::snippets::LocalDateTime;
 use notewell_core::{DirEntry, FileStamp, Platform};
 
-use crate::snippet_files;
+use crate::{desktop, snippet_files};
 
 /// The desktop platform (see the module header).
 #[derive(Default)]
@@ -213,6 +214,18 @@ impl Platform for NativePlatform {
         if let Some(window) = self.window.borrow().as_ref() {
             window.set_title(title);
         }
+    }
+
+    fn can_show_in_file_manager(&self) -> bool {
+        true
+    }
+
+    fn show_in_file_manager(&self, path: &Path) -> io::Result<()> {
+        desktop::show_in_file_manager(path)
+    }
+
+    fn open_in_default_app(&self, path: &Path) -> io::Result<()> {
+        desktop::open_in_default_app(path)
     }
 
     fn local_date_time(&self) -> LocalDateTime {

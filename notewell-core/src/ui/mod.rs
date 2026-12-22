@@ -2,10 +2,11 @@
 //!
 //! 1. [`toolbar`] — the sidebar toggle, file actions, view toggles, the Markdown view switch,
 //!    across the whole window;
-//! 2. the body — the folder sidebar ([`folder_tree`]) and the editor column side by side in a
-//!    `Splitter`, or the editor column alone (the full width) while the sidebar is hidden or
-//!    there is no folder. As in VS Code the sidebar runs from under the toolbar down to the
-//!    status bar, and the tabs sit beside it rather than above it. The editor column is
+//! 2. the body — the folder sidebar ([`folder_tree`], with [`folder_tree_menu`], its
+//!    right-click menu) and the editor column side by side in a `Splitter`, or the editor
+//!    column alone (the full width) while the sidebar is hidden or there is no folder. As in
+//!    VS Code the sidebar runs from under the toolbar down to the status bar, and the tabs sit
+//!    beside it rather than above it. The editor column is
 //!    [`doc_tabs`] (agg-gui's `DocumentTabs` strip on the workspace, with [`doc_tabs_menu`], its
 //!    right-click menu), then,
 //!    while find is open, the [`find_bar`], then, while the file changed or vanished on disk,
@@ -76,6 +77,7 @@ pub mod file_drop;
 pub mod find_bar;
 pub mod find_state;
 pub mod folder_tree;
+pub mod folder_tree_menu;
 pub mod goto_line;
 pub mod gutter;
 pub mod image_paths;

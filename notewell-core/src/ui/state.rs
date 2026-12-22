@@ -448,11 +448,16 @@ impl AppState {
             .workspace
             .borrow()
             .document(index)
-            .and_then(|d| d.path().map(|p| p.display().to_string()));
+            .and_then(|d| d.path().map(native_path));
         if let Some(path) = path {
-            agg_gui::clipboard::set_text(&path);
-            self.set_message(format!("Copied {path}"));
+            self.copy_text(&path);
         }
+    }
+
+    /// Put `text` (a path or a name) on the clipboard and say so in the status bar.
+    pub fn copy_text(&self, text: &str) {
+        agg_gui::clipboard::set_text(text);
+        self.set_message(format!("Copied {text}"));
     }
 
     /// Show tab `index`'s folder in the sidebar.
@@ -612,6 +617,13 @@ impl AppState {
 /// Ask for a new frame after a change made outside a widget's own event handling.
 pub(super) fn changed() {
     agg_gui::animation::request_draw();
+}
+
+/// `path` as text the way this system writes it: one kind of separator (backslashes on
+/// Windows, where a path may have been given with either), for the clipboard and messages.
+pub(super) fn native_path(path: &Path) -> String {
+    let native: PathBuf = path.components().collect();
+    native.display().to_string()
 }
 
 /// The index of the open document with identity `id`.
