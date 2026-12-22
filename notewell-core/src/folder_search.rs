@@ -17,16 +17,23 @@
 //! - **Skipped files.** One larger than [`MAX_FILE_BYTES`]; a binary one ([`looks_binary`]); and
 //!   one that opens in a viewer tab (a raster picture, or a mesh, even one stored as text like
 //!   `.obj`), as such a tab has no text to show a match in. A file or folder that cannot be read
-//!   is counted, and the search goes on.
+//!   is counted, and the search goes on. So is a link to a folder, which is not followed
+//!   (following it could go round in a circle), unless it is the root itself; and what the
+//!   ignore rules leave out, an ignored folder counting once, as it is not walked.
 //! - **Limits.** The search stops at [`MAX_MATCHES`] matches. Lines are counted from one match
 //!   to the next and a preview looks only a window's length either side of its match
-//!   (`folder_search/scan.rs`), so many matches in one huge line cost no rescans.
+//!   (`folder_search/scan.rs`), so many matches in one huge line cost no rescans. A file whose
+//!   text a query makes the search read over and over is given up, with the matches found so far
+//!   ([`Summary::partly_searched`]; the limits and why are in `folder_search/scan.rs`).
 //! - **Going to a match.** The text may have changed since: [`locate`]
 //!   (`folder_search/locate.rs`) finds where a result's match is now.
 //!
-//! One piece of work lists one folder, opens one file, or makes a bounded number of tries for a
-//! match in an open one. The longest a piece can take is one regex search through a file of
-//! [`MAX_FILE_BYTES`], which cannot be interrupted.
+//! [`FolderSearch::step`] looks at the clock after each folder listed and each file opened, and
+//! between the tries for a match in an open file ([`pace`]). What it cannot interrupt is one such
+//! try: a single call of the regex engine, which can read an open file of [`MAX_FILE_BYTES`] to
+//! its end. That takes a fraction of a second for most queries and can take seconds for a regex
+//! the engine is slow at; a step, and noticing that the search is cancelled, can take that much
+//! longer than the budget.
 
 use std::collections::HashMap;
 use std::io;
@@ -38,11 +45,12 @@ use web_time::{Duration, Instant};
 
 use crate::encoding::{self, LineEnding};
 use crate::image_format;
-use crate::platform::{entry_order, same_file_key, Platform, HIDDEN_NAME};
+use crate::platform::{entry_order, same_file_key, same_file_path, Platform, HIDDEN_NAME};
 use crate::search::Search;
 
 mod ignored;
 mod locate;
+mod pace;
 mod running;
 mod scan;
 
@@ -51,7 +59,8 @@ pub use running::{Running, POLL_BUDGET};
 pub use scan::{FolderMatch, MatchPreview, PREVIEW_CHARS};
 
 use ignored::Rules;
-use scan::FileScan;
+use pace::Pace;
+use scan::{FileScan, Progress};
 
 /// The largest file searched, in bytes.
 pub const MAX_FILE_BYTES: u64 = 16 << 20;
@@ -71,8 +80,9 @@ pub enum EntryKind {
     File,
     /// A link to something other than a folder: read as the file it leads to.
     LinkedFile,
-    /// Not searched: a link to a folder (following it could go round in a circle), a FIFO, a
-    /// device.
+    /// A link to a folder (a symbolic link, a junction): not followed, but counted.
+    LinkedFolder,
+    /// Not searched: a FIFO, a device.
     Other,
 }
 
@@ -109,22 +119,27 @@ pub trait SearchFiles {
 }
 
 /// [`SearchFiles`] over a [`Platform`], for searching on the UI thread. A platform's listings
-/// do not tell links from what they lead to, so this is for platforms without links to folders;
-/// one that has them supplies `Platform::search_files`.
+/// do not tell links from what they lead to; a folder whose real path is not its place in the
+/// folder holding it is taken for a link.
 pub struct PlatformFiles(pub Rc<dyn Platform>);
 
 impl SearchFiles for PlatformFiles {
     fn list_dir(&self, path: &Path) -> io::Result<Vec<SearchEntry>> {
         let entries = self.0.list_dir(path)?;
+        let real = self.0.canonical_path(path);
+        let is_link = |name: &str| {
+            let leads_to = self.0.canonical_path(&path.join(name));
+            !same_file_path(&leads_to, &real.join(name))
+        };
         Ok(entries
             .into_iter()
             .map(|e| SearchEntry {
-                name: e.name,
-                kind: if e.is_dir {
-                    EntryKind::Folder
-                } else {
-                    EntryKind::File
+                kind: match e.is_dir {
+                    true if is_link(&e.name) => EntryKind::LinkedFolder,
+                    true => EntryKind::Folder,
+                    false => EntryKind::File,
                 },
+                name: e.name,
             })
             .collect())
     }
@@ -172,12 +187,19 @@ pub struct Summary {
     pub files_with_matches: usize,
     /// Matches found, those of a file still being searched included.
     pub matches: usize,
-    /// Files skipped as larger than [`MAX_FILE_BYTES`].
+    /// Searched files given up before their end, as the query cost too much there: more of
+    /// their text may match.
+    pub partly_searched: usize,
+    /// Files skipped as larger than [`MAX_FILE_BYTES`], on disk or as an unsaved text.
     pub skipped_too_large: usize,
     /// Files skipped as binary, or as opening in a viewer tab.
     pub skipped_binary: usize,
     /// Files and folders that could not be read.
     pub unreadable: usize,
+    /// Files and folders the ignore rules left out. What is in such a folder is not counted.
+    pub skipped_ignored: usize,
+    /// Links to folders, which are not followed.
+    pub linked_folders: usize,
     /// The search stopped at [`MAX_MATCHES`], so there may be more.
     pub truncated: bool,
     /// Nothing is left to search.
@@ -199,8 +221,9 @@ pub struct FolderSearch {
     root: PathBuf,
     search: Search,
     include_ignored: bool,
-    /// The unsaved texts, by path as given until the search starts, then by [`same_file_key`].
-    overrides: HashMap<PathBuf, Arc<String>>,
+    /// The unsaved texts, `None` for one too large to search, by path as given until the search
+    /// starts, then by [`same_file_key`].
+    overrides: HashMap<PathBuf, Option<Arc<String>>>,
     canonical_root: PathBuf,
     started: bool,
     /// What is left, the next one last.
@@ -213,7 +236,8 @@ impl FolderSearch {
     /// A search for `search` in the files beneath `root` (an absolute path). `include_ignored`
     /// searches the files git ignores too. `overrides` holds the text of open tabs with unsaved
     /// edits by the tab's path: a file on disk that is one of them (compared as the workspace
-    /// compares paths) has that text searched instead of its bytes.
+    /// compares paths) has that text searched instead of its bytes. A text of more than
+    /// [`MAX_FILE_BYTES`] is skipped as such a file is.
     pub fn new(
         root: PathBuf,
         search: Search,
@@ -226,7 +250,10 @@ impl FolderSearch {
             include_ignored,
             overrides: overrides
                 .into_iter()
-                .map(|(path, text)| (path, Arc::new(text)))
+                .map(|(path, text)| {
+                    let fits = text.len() as u64 <= MAX_FILE_BYTES;
+                    (path, fits.then(|| Arc::new(text)))
+                })
                 .collect(),
             canonical_root: PathBuf::new(),
             started: false,
@@ -236,20 +263,28 @@ impl FolderSearch {
         }
     }
 
+    /// The search with the files at `paths` skipped as too large whatever is on disk: open tabs
+    /// whose unsaved text is, for a caller that would rather not copy such a text for
+    /// [`new`](Self::new).
+    pub fn with_too_large(mut self, paths: Vec<PathBuf>) -> FolderSearch {
+        self.overrides.extend(paths.into_iter().map(|p| (p, None)));
+        self
+    }
+
     /// How far the search has got.
     pub fn summary(&self) -> Summary {
         self.summary
     }
 
-    /// Search on for about `budget` (always at least one piece; see the module header), and
-    /// give the files whose search finished with matches. Does nothing once
-    /// [`Summary::done`].
+    /// Search on for about `budget` (always at least one listing, file or try; see the module
+    /// header for what can take longer), and give the files whose search finished with matches.
+    /// Does nothing once [`Summary::done`].
     pub fn step(&mut self, files: &dyn SearchFiles, budget: Duration) -> Vec<FileMatches> {
-        let start = Instant::now();
+        let mut pace = Pace::new(budget);
         let mut found = Vec::new();
         while !self.summary.done {
-            found.extend(self.advance(files));
-            if start.elapsed() >= budget {
+            found.extend(self.advance(files, &mut pace));
+            if pace.is_over(Instant::now()) {
                 break;
             }
         }
@@ -257,14 +292,14 @@ impl FolderSearch {
     }
 
     /// One piece of work.
-    fn advance(&mut self, files: &dyn SearchFiles) -> Option<FileMatches> {
+    fn advance(&mut self, files: &dyn SearchFiles, pace: &mut Pace) -> Option<FileMatches> {
         if !self.started {
             self.started = true;
             self.start(files);
             return None;
         }
         if self.scan.is_some() {
-            return self.advance_scan();
+            return self.advance_scan(pace);
         }
         match self.pending.pop() {
             Some(next) if next.kind == EntryKind::Folder => self.open_folder(files, next),
@@ -314,6 +349,11 @@ impl FolderSearch {
         for entry in entries.into_iter().rev() {
             let git_path = format!("{prefix}{}", entry.name);
             if ignored::is_ignored(&rules, &git_path, is_dir(&entry)) {
+                self.summary.skipped_ignored += 1;
+                continue;
+            }
+            if entry.kind == EntryKind::LinkedFolder {
+                self.summary.linked_folders += 1;
                 continue;
             }
             self.pending.push(Pending {
@@ -333,7 +373,11 @@ impl FolderSearch {
             .unwrap_or(&file.path)
             .to_path_buf();
         let text = match self.override_for(files, file, &relative) {
-            Some(text) => text,
+            Some(Some(text)) => text,
+            Some(None) => {
+                self.summary.skipped_too_large += 1;
+                return;
+            }
             None => match files.read_file(&file.path, MAX_FILE_BYTES) {
                 Ok(FileRead::Bytes(bytes)) if !opens_as_text(&file.path, &bytes) => {
                     self.summary.skipped_binary += 1;
@@ -361,14 +405,14 @@ impl FolderSearch {
         self.scan = Some(FileScan::new(file.path.clone(), relative, text));
     }
 
-    /// The unsaved text of `file`. Only a link needs the file system to say which file it is:
+    /// The unsaved text of `file` if it has one (`Some(None)`: too large). Only a link needs the file system to say which file it is:
     /// links to folders are not followed, so anything else is where the root's real path says.
     fn override_for(
         &self,
         files: &dyn SearchFiles,
         file: &Pending,
         relative: &Path,
-    ) -> Option<Arc<String>> {
+    ) -> Option<Option<Arc<String>>> {
         if self.overrides.is_empty() {
             return None;
         }
@@ -380,18 +424,21 @@ impl FolderSearch {
         self.overrides.get(&same_file_key(&canonical)).cloned()
     }
 
-    /// Search on in the open file; its matches once it is finished, if it has any.
-    fn advance_scan(&mut self) -> Option<FileMatches> {
+    /// Search on in the open file; its matches once it is finished or given up, if it has any.
+    fn advance_scan(&mut self, pace: &mut Pace) -> Option<FileMatches> {
         let scan = self.scan.as_mut()?;
         let before = scan.found();
-        let finished = scan.advance(&self.search, MAX_MATCHES - self.summary.matches);
+        let progress = scan.advance(&self.search, MAX_MATCHES - self.summary.matches, pace);
         self.summary.matches += scan.found() - before;
         if self.summary.matches >= MAX_MATCHES {
             self.summary.truncated = true;
             self.summary.done = true;
             self.pending = Vec::new();
-        } else if !finished {
+        } else if progress == Progress::Paused {
             return None;
+        }
+        if progress == Progress::GivenUp {
+            self.summary.partly_searched += 1;
         }
         let found = self.scan.take()?.into_matches()?;
         self.summary.files_with_matches += 1;

@@ -251,7 +251,7 @@ fn the_toggles_search_again_at_once() {
     assert_eq!(s.status(), "4 matches in 3 files");
     s.click_named("folder-search-whole-word");
     s.finish();
-    assert_eq!(s.status(), "No results");
+    assert_eq!(s.status(), "No results (ignored files not searched)");
     s.click_named("folder-search-whole-word");
     s.click_named("folder-search-regex");
     s.search("^a n\\w+");
@@ -264,11 +264,13 @@ fn the_toggles_search_again_at_once() {
 fn ignored_files_are_searched_when_asked_for() {
     let mut s = Search::new(DESKTOP);
     s.search("buried");
-    assert_eq!(s.status(), "No results");
+    assert_eq!(s.status(), "No results (ignored files not searched)");
     s.click_named("folder-search-ignored");
     s.finish();
     assert_eq!(s.listed(), ["out/log.txt: 1", "1: buried"]);
     assert_eq!(s.status(), "1 match in 1 file");
+    s.search("nowhere at all");
+    assert_eq!(s.status(), "No results", "they were searched");
 }
 
 #[test]
@@ -335,6 +337,119 @@ fn the_keys_walk_the_results() {
     assert!(s.h.app.focused_is_text_input());
     s.press(Key::Char('Z'));
     assert!(s.h.active_text().contains("\nZ again"), "typed over it");
+}
+
+/// The results of "needle" show, and the query is now "far down", not searched for yet.
+fn with_a_new_query_typed() -> Search {
+    let mut s = Search::with_files(DESKTOP, |p| {
+        p.insert_file(
+            format!("{ROOT}/long.txt"),
+            format!("{}far down\n", "line\n".repeat(500)),
+        );
+    });
+    s.search("needle");
+    s.h.command_key(Key::Char('a'), false);
+    s.type_text("far down");
+    assert_eq!(s.query(), "far down");
+    assert!(s.h.state.folder_search_busy());
+    assert_eq!(s.listed().len(), 7, "the old results");
+    s
+}
+
+fn nothing_opened(s: &Search) -> bool {
+    s.h.state.workspace().borrow().documents().is_empty()
+}
+
+#[test]
+fn down_with_old_results_searches_and_goes_to_the_new_ones() {
+    let _clock = clock::scoped_virtual(None);
+    let mut s = with_a_new_query_typed();
+    s.h.app.on_key_down(Key::ArrowDown, Modifiers::default());
+    assert!(nothing_opened(&s), "not an old match");
+    s.finish();
+    assert_eq!(s.listed(), ["long.txt: 1", "501: far down"]);
+    assert_eq!(s.h.state.selected_result(), Some(Match(0, 0)));
+    assert_eq!(s.active_tab(), ("long.txt".into(), true));
+    assert_eq!(s.selected_text(), "far down");
+    let editor = s.h.widget::<agg_gui::TextArea>("TextArea");
+    assert!(editor.scroll_offset() > 1000.0, "scrolled to it");
+    assert!(
+        !s.h.app.focused_is_text_input(),
+        "the results have the keys"
+    );
+    s.press(Key::ArrowUp);
+    assert_eq!(s.h.state.selected_result(), Some(File(0)));
+}
+
+#[test]
+fn enter_with_old_results_only_searches() {
+    let _clock = clock::scoped_virtual(None);
+    let mut s = with_a_new_query_typed();
+    s.press(Key::Enter);
+    s.finish();
+    assert_eq!(s.listed(), ["long.txt: 1", "501: far down"]);
+    assert!(nothing_opened(&s));
+    assert!(s.h.app.focused_is_text_input());
+}
+
+#[test]
+fn down_waits_no_longer_after_typing_escape_or_a_click_elsewhere() {
+    let _clock = clock::scoped_virtual(None);
+    let mods = Modifiers::default();
+    let finished = |mut s: Search| {
+        clock::advance(SEARCH_DELAY);
+        s.finish();
+        assert!(nothing_opened(&s));
+        assert_eq!(s.h.state.selected_result(), None);
+        s
+    };
+    // Typing: the shorter query finds the same line, in its own time.
+    let mut s = with_a_new_query_typed();
+    s.h.app.on_key_down(Key::ArrowDown, mods);
+    s.h.app.on_key_down(Key::Backspace, mods);
+    let s = finished(s);
+    assert_eq!(s.listed(), ["long.txt: 1", "501: far down"]);
+    assert!(s.h.app.focused_is_text_input());
+
+    let mut s = with_a_new_query_typed();
+    s.h.app.on_key_down(Key::ArrowDown, mods);
+    s.h.app.on_key_down(Key::Escape, mods);
+    assert_eq!(finished(s).query(), "");
+
+    // A click into the editor area, and one back into the field.
+    let mut s = with_a_new_query_typed();
+    let middle = |s: &Search, name: &str| {
+        let r = s.h.rect(name);
+        s.h.shell(r.x + r.width / 2.0, r.y + r.height / 2.0)
+    };
+    let (away, field) = (middle(&s, "editor-area"), middle(&s, "folder-search-query"));
+    s.h.app.on_key_down(Key::ArrowDown, mods);
+    for (x, y) in [away, field] {
+        let left = MouseButton::Left;
+        s.h.app.on_mouse_move(x, y);
+        s.h.app.on_mouse_down_clicks(x, y, left, mods, 1);
+        s.h.app.on_mouse_up(x, y, left, mods);
+    }
+    let s = finished(s);
+    assert_eq!(s.listed(), ["long.txt: 1", "501: far down"]);
+    assert!(s.h.app.focused_is_text_input());
+}
+
+#[test]
+fn down_with_nothing_found_stays_in_the_field() {
+    let _clock = clock::scoped_virtual(None);
+    let mut s = Search::new(DESKTOP);
+    s.search("needle");
+    s.type_text(" that is nowhere");
+    s.press(Key::ArrowDown);
+    s.finish();
+    assert!(s.listed().is_empty() && nothing_opened(&s));
+    s.search("needle");
+    assert!(
+        nothing_opened(&s),
+        "the wish is not kept for a later search"
+    );
+    assert!(s.h.app.focused_is_text_input());
 }
 
 #[test]

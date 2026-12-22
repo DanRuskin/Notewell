@@ -7,8 +7,9 @@
 //! same order.
 //!
 //! Dropping a [`Running`] cancels it without waiting: the thread sees the flag (or the closed
-//! channel) within [`THREAD_STEP`] and one more piece of work, and ends by itself. A thread
-//! that ends without finishing (a panic) closes the channel, which ends the search as failed.
+//! channel) after [`THREAD_STEP`] and whatever cannot be interrupted then (reading one file, or
+//! one call of the regex engine; see `folder_search.rs`), and ends by itself. A thread that ends
+//! without finishing (a panic) closes the channel, which ends the search as failed.
 
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};

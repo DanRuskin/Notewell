@@ -175,10 +175,26 @@ fn links_to_folders_are_not_followed() {
         eprintln!("skipping: this OS refused to make a link");
         return;
     }
-    let mut search = search_for(&dir.0, "needle", HashMap::new());
-    let found = search.step(&DiskSearchFiles, Duration::MAX);
-    assert_eq!(names(&found), ["sub/a.txt"]);
-    assert_eq!(search.summary().unreadable, 0);
+    // On the thread's files, and on the UI thread's, which only have the platform to ask.
+    let platform: Rc<dyn Platform> = Rc::new(NativePlatform::new());
+    let sources: [Box<dyn SearchFiles>; 2] =
+        [Box::new(DiskSearchFiles), Box::new(PlatformFiles(platform))];
+    for files in &sources {
+        let mut search = search_for(&dir.0, "needle", HashMap::new());
+        let found = search.step(&**files, Duration::MAX);
+        assert_eq!(names(&found), ["sub/a.txt"]);
+        assert_eq!(search.summary().unreadable, 0);
+        assert_eq!(search.summary().linked_folders, 1);
+        // A link that is itself the folder to search is searched.
+        let mut search = search_for(&link, "needle", HashMap::new());
+        let found = search.step(&**files, Duration::MAX);
+        assert_eq!(names(&found), ["sub/a.txt"]);
+        assert_eq!(found[0].path, link.join("sub").join("a.txt"));
+        // The unsaved text of a file in it, by its real path.
+        let edited = HashMap::from([(dir.0.join("sub/a.txt"), "nothing".to_owned())]);
+        let mut search = search_for(&link, "needle", edited);
+        assert!(search.step(&**files, Duration::MAX).is_empty());
+    }
     // The link goes first, so nothing removing the folder can go through it.
     let _ = std::fs::remove_dir(&link).or_else(|_| std::fs::remove_file(&link));
 }
@@ -252,4 +268,37 @@ fn timing() {
     }
     measure("20,000 files", &dir.0, "needle");
     measure("20,000 files", &dir.0, "absent");
+
+    // One file each, of queries that read much of it again and again (`folder_search/scan.rs`).
+    let costly = Scratch::new("timing-costly");
+    let mb = 1 << 20;
+    let text =
+        |name: &'static str, text: String| (costly.write(&format!("{name}/a.txt"), text), name);
+    let line = text("line", format!("{}colors", "a ".repeat(mb / 2)));
+    let xs = text("xs", "x".repeat(MAX_FILE_BYTES as usize));
+    let short_lines = text(
+        "lines",
+        format!("{}colors\n", "a ".repeat(37)).repeat(mb / 80),
+    );
+    let whole_word = SearchOptions {
+        whole_word: true,
+        regex: true,
+        ..SearchOptions::default()
+    };
+    for ((path, name), query) in [
+        (&line, ".*color"),
+        (&line, "a.*y|a"),
+        (&xs, "x"),
+        (&xs, "x.*y|x"),
+        (&short_lines, ".*color"),
+    ] {
+        let search = Search::new(query, whole_word)
+            .expect("compiles")
+            .expect("not empty");
+        let folder = path.parent().expect("in a folder").to_path_buf();
+        let start = Instant::now();
+        let search = FolderSearch::new(folder, search, false, HashMap::new());
+        let (_, summary) = finish(Running::start(&platform, search));
+        println!("costly {name} {query:?}: {:?} {summary:?}", start.elapsed());
+    }
 }

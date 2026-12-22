@@ -19,9 +19,15 @@
 //! last one stay until the new one finds its first match or ends, so typing does not flicker;
 //! they are then replaced as a whole and never mixed. An invalid regex clears them.
 //!
+//! Until then those results answer an older query, so the field's keys open none of them: Enter
+//! only searches, and Down searches now and goes to the results when the first arrive, unless
+//! the user types, presses Esc or gives something else the keyboard before that.
+//!
 //! **What it searches.** The sidebar's root, or one folder in it ("Find in Folder...", the
 //! *limit*), with the unsaved text of the open tabs in place of their files as they were when
-//! the search started.
+//! the search started (`folder_search_state/unsaved.rs`). What the status line says of a search
+//! is in `folder_search_state/status.rs`, the rows of the list in
+//! `folder_search_state/results.rs`.
 //!
 //! **Going to a match** opens its file and selects the match as the find bar does
 //! (`find_state.rs`): anchor at its start, caret at its end, a Markdown tab in the Rendered view
@@ -32,7 +38,8 @@
 //! `ui::LateFocus`), as `AppState::focus_later`'s request does.
 
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::Duration;
@@ -43,12 +50,16 @@ use agg_gui::Rect;
 use web_time::Instant;
 
 use super::editor::EDITOR_FOCUS_ID;
-use super::folder_tree::{folder_name, ROW_HEIGHT};
+use super::folder_tree::ROW_HEIGHT;
 use super::state::{changed, doc_id, index_of, native_path, AppState, DocId};
-use crate::folder_search::{
-    locate, FileMatches, FolderMatch, FolderSearch, Running, Summary, MAX_MATCHES,
-};
+use crate::folder_search::{locate, FolderMatch, FolderSearch, Running, Summary};
 use crate::search::{Search, SearchOptions};
+
+mod results;
+mod status;
+mod unsaved;
+
+pub use results::{ResultFile, ResultRow, Results};
 
 /// The focus id of the sidebar's search field.
 pub const FOLDER_SEARCH_FOCUS_ID: FocusId = 0x4e57_0005;
@@ -57,79 +68,6 @@ pub const RESULTS_FOCUS_ID: FocusId = 0x4e57_0006;
 
 /// How long after the last keystroke the search starts.
 pub const SEARCH_DELAY: Duration = Duration::from_millis(200);
-
-/// A file with matches, as the list shows it.
-pub struct ResultFile {
-    pub found: FileMatches,
-    /// The file's name.
-    pub name: String,
-    /// Its folder from the sidebar's root, as this system writes it; empty in the root itself.
-    pub folder: String,
-    /// Its matches are not listed.
-    pub collapsed: bool,
-}
-
-/// One row of the list: a file, or one of its matches, by index.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ResultRow {
-    File(usize),
-    Match(usize, usize),
-}
-
-/// What one search found so far, as the list shows it.
-#[derive(Default)]
-pub struct Results {
-    files: Vec<ResultFile>,
-    rows: Vec<ResultRow>,
-    matches: usize,
-    /// What was searched for; `None` before the first search.
-    search: Option<Search>,
-    /// The sidebar's root then.
-    root: PathBuf,
-}
-
-impl Results {
-    pub fn files(&self) -> &[ResultFile] {
-        &self.files
-    }
-
-    /// The rows the list shows, top to bottom.
-    pub fn rows(&self) -> &[ResultRow] {
-        &self.rows
-    }
-
-    fn extend(&mut self, found: Vec<FileMatches>) {
-        for found in found {
-            let relative = found.path.strip_prefix(&self.root).unwrap_or(&found.path);
-            let folder = relative.parent().map(native_path).unwrap_or_default();
-            self.matches += found.matches.len();
-            self.files.push(ResultFile {
-                name: folder_name(&found.path),
-                folder,
-                collapsed: false,
-                found,
-            });
-            self.push_rows(self.files.len() - 1);
-        }
-    }
-
-    fn push_rows(&mut self, file: usize) {
-        self.rows.push(ResultRow::File(file));
-        if !self.files[file].collapsed {
-            let matches = self.files[file].found.matches.len();
-            self.rows
-                .extend((0..matches).map(|m| ResultRow::Match(file, m)));
-        }
-    }
-
-    fn set_collapsed(&mut self, file: usize, collapsed: bool) {
-        self.files[file].collapsed = collapsed;
-        self.rows.clear();
-        for file in 0..self.files.len() {
-            self.push_rows(file);
-        }
-    }
-}
 
 /// A search under way.
 struct Run {
@@ -145,6 +83,14 @@ struct PendingMatch {
     doc: DocId,
     found: FolderMatch,
     search: Search,
+}
+
+/// The match last selected in a document from the results.
+struct OpenedMatch {
+    doc: DocId,
+    range: Range<usize>,
+    /// The hash of the text it selected ([`text_hash`]): an edit can put another text there.
+    text: u64,
 }
 
 /// The sidebar search's state (see the module header).
@@ -168,6 +114,10 @@ pub struct FolderSearchCells {
     selected: Cell<Option<ResultRow>>,
     /// The match to select once its document's editor has laid out.
     pending_match: RefCell<Option<PendingMatch>>,
+    /// The match selected last that way.
+    opened_match: RefCell<Option<OpenedMatch>>,
+    /// Give the results the keyboard when the running search has some (Down in the field).
+    enter_when_found: Cell<bool>,
     /// The list's scroll offset and its rows in view, shared with its `ScrollView`.
     offset: Rc<Cell<f64>>,
     viewport: Rc<Cell<Rect>>,
@@ -215,52 +165,6 @@ impl AppState {
     pub fn folder_search_busy(&self) -> bool {
         let cells = self.folder_search_cells();
         cells.due.get().is_some() || cells.run.borrow().is_some()
-    }
-
-    /// The line under the search field, and whether it is an error.
-    pub fn folder_search_status(&self) -> (String, bool) {
-        if !self.folder_search_active() {
-            return (String::new(), false);
-        }
-        let cells = self.folder_search_cells();
-        if let Some(error) = &*cells.error.borrow() {
-            return (error.clone(), true);
-        }
-        let results = cells.results.borrow();
-        let found = format!(
-            "{} in {}",
-            counted(results.matches, "match", "matches"),
-            counted(results.files.len(), "file", "files")
-        );
-        if self.folder_search_busy() {
-            let shown = cells.run.borrow().as_ref().is_some_and(|run| run.shown);
-            let text = if shown && results.matches > 0 {
-                format!("Searching... {found}")
-            } else {
-                "Searching...".to_owned()
-            };
-            return (text, false);
-        }
-        let Some((summary, failed)) = cells.outcome.get() else {
-            return (String::new(), false);
-        };
-        let mut parts = vec![if results.matches == 0 {
-            "No results".to_owned()
-        } else {
-            found
-        }];
-        if failed {
-            parts.push("the search stopped before it finished".to_owned());
-        }
-        if summary.truncated {
-            parts.push(format!("first {MAX_MATCHES} matches shown"));
-        }
-        let skipped = summary.skipped_too_large + summary.unreadable;
-        if skipped > 0 {
-            let files = counted(skipped, "file", "files");
-            parts.push(format!("{files} too large or unreadable skipped"));
-        }
-        (parts.join(", "), failed)
     }
 
     /// Run `f` on the results that show.
@@ -357,6 +261,14 @@ impl AppState {
             cells.outcome.set(Some((summary, run.running.failed())));
             *slot = None;
         }
+        drop(slot);
+        if cells.enter_when_found.get() {
+            if !cells.results.borrow().rows().is_empty() {
+                self.go_into_results();
+            } else if summary.done {
+                cells.enter_when_found.set(false);
+            }
+        }
         changed();
     }
 
@@ -377,13 +289,22 @@ impl AppState {
     // ---- the query and what limits it -------------------------------------------------
 
     /// Ctrl+Shift+F: show the sidebar and give its search field the keyboard with the query
-    /// selected, taken from the editor's selection when that is one non-empty line. With no
-    /// folder in the sidebar the status bar says to open one.
+    /// selected, taken from the editor's selection when that is one non-empty line (escaped
+    /// for a regex search, so it finds that text). A selection that is the match just opened
+    /// from the results is not the user's choice of a query: the search stays as it is. With
+    /// no folder in the sidebar the status bar says to open one.
     pub fn open_folder_search(&self) {
         if self.sidebar_root().is_none() {
             return self.set_message("Open a folder to search in its files");
         }
-        if let Some(selected) = self.one_line_selection() {
+        let keeps = self.folder_search_active() && self.selection_is_opened_match();
+        let selected = self.one_line_selection().filter(|_| !keeps);
+        if let Some(selected) = selected {
+            let selected = if self.folder_search_options().regex {
+                regex::escape(&selected)
+            } else {
+                selected
+            };
             let query = self.folder_search_query_cell();
             if *query.borrow() != selected {
                 *query.borrow_mut() = selected;
@@ -391,6 +312,22 @@ impl AppState {
             }
         }
         self.focus_folder_search();
+    }
+
+    /// Whether the active document's selection is the match opened from the results last.
+    fn selection_is_opened_match(&self) -> bool {
+        let opened = self.folder_search_cells().opened_match.borrow();
+        let Some(opened) = &*opened else {
+            return false;
+        };
+        let ws = self.workspace().borrow();
+        let Some(doc) = ws.active_document().filter(|d| doc_id(d) == opened.doc) else {
+            return false;
+        };
+        let edit = doc.edit_state();
+        let st = edit.borrow();
+        st.selection_range() == Some((opened.range.start, opened.range.end))
+            && text_hash(&st.text[opened.range.clone()]) == opened.text
     }
 
     /// "Find in Folder...": limit the search to `folder` (no limit when it is the sidebar's
@@ -481,11 +418,18 @@ impl AppState {
         self.run_folder_search();
     }
 
-    /// Stop the running search and forget the due one; the results stay.
+    /// The search field lost the keyboard: Down there no longer leads to the results.
+    pub(super) fn left_folder_search_field(&self) {
+        self.folder_search_cells().enter_when_found.set(false);
+    }
+
+    /// Stop the running search and forget the due one, and what was to happen when it finds
+    /// something; the results stay.
     fn drop_folder_search(&self) {
         let cells = self.folder_search_cells();
         cells.due.set(None);
         cells.outcome.set(None);
+        cells.enter_when_found.set(false);
         *cells.error.borrow_mut() = None;
         *cells.run.borrow_mut() = None;
     }
@@ -499,15 +443,15 @@ impl AppState {
         match (compiled, self.sidebar_root()) {
             (Ok(Some(search)), Some(root)) => {
                 let folder = cells.limit.borrow().clone().unwrap_or_else(|| root.clone());
-                let running = Running::start(
-                    self.platform(),
-                    FolderSearch::new(
-                        folder,
-                        search.clone(),
-                        cells.include_ignored.get(),
-                        self.unsaved_texts(),
-                    ),
-                );
+                let unsaved = {
+                    let ws = self.workspace().borrow();
+                    unsaved::texts_in(&ws, &**self.platform(), &folder)
+                };
+                let include_ignored = cells.include_ignored.get();
+                let engine =
+                    FolderSearch::new(folder, search.clone(), include_ignored, unsaved.texts)
+                        .with_too_large(unsaved.too_large);
+                let running = Running::start(self.platform(), engine);
                 *cells.run.borrow_mut() = Some(Run {
                     running,
                     search,
@@ -525,16 +469,6 @@ impl AppState {
         changed();
     }
 
-    /// The text of every open tab with unsaved changes to a file.
-    fn unsaved_texts(&self) -> HashMap<PathBuf, String> {
-        let ws = self.workspace().borrow();
-        ws.documents()
-            .iter()
-            .filter(|d| d.is_dirty())
-            .filter_map(|d| Some((d.path()?.to_path_buf(), d.text())))
-            .collect()
-    }
-
     fn sidebar_root(&self) -> Option<PathBuf> {
         let ws = self.workspace().borrow();
         ws.sidebar_root().map(Path::to_path_buf)
@@ -543,8 +477,25 @@ impl AppState {
     // ---- the results ------------------------------------------------------------------
 
     /// Down in the field: give the results the keyboard, at the row selected before or at the
-    /// first match. Nothing happens without results.
+    /// first match. Results of an older query are not entered: the new search starts now if it
+    /// was still due, and its results are entered when the first arrive (see the module
+    /// header). Nothing happens without results.
     pub fn enter_search_results(&self) {
+        let cells = self.folder_search_cells();
+        if cells.due.get().is_some() {
+            self.run_folder_search();
+        }
+        let waits = cells.run.borrow().as_ref().is_some_and(|run| !run.shown);
+        if waits {
+            cells.enter_when_found.set(true);
+        } else {
+            self.go_into_results();
+        }
+    }
+
+    /// Give the results that show the keyboard, if there are any.
+    fn go_into_results(&self) {
+        self.folder_search_cells().enter_when_found.set(false);
         let first = self.with_search_results(|results| {
             let is_match = |row: &&ResultRow| matches!(row, ResultRow::Match(..));
             let first_match = results.rows.iter().find(is_match);
@@ -610,6 +561,7 @@ impl AppState {
     /// A press on `row`: a file row collapses or expands, keeping the keyboard in the results;
     /// a match opens, as a pinned tab when `pin`, and the editor takes the keyboard.
     pub fn press_search_result(&self, row: ResultRow, pin: bool) {
+        self.folder_search_cells().enter_when_found.set(false);
         match row {
             ResultRow::File(file) => {
                 self.folder_search_cells().selected.set(Some(row));
@@ -710,12 +662,18 @@ impl AppState {
             let range = locate(&st.text, &found, &search);
             st.anchor = range.start;
             st.cursor = range.end;
+            *self.folder_search_cells().opened_match.borrow_mut() = Some(OpenedMatch {
+                doc,
+                text: text_hash(&st.text[range.clone()]),
+                range,
+            });
             agg_gui::animation::request_layout();
         }
     }
 }
 
-/// `n` of something: "1 file", "3 files".
-fn counted(n: usize, one: &str, many: &str) -> String {
-    format!("{n} {}", if n == 1 { one } else { many })
+fn text_hash(text: &str) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    text.hash(&mut hasher);
+    hasher.finish()
 }

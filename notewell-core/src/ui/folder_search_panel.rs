@@ -3,14 +3,16 @@
 //! x to remove the limit, and, while there is a query, the option toggles with a clear button and
 //! the status line. The results themselves are `folder_search_results.rs`.
 //!
-//! Keys in the field: Enter searches now, Down goes to the results, Esc clears the query (or,
+//! Keys in the field: Enter searches now, Down goes to the results (once there are some for the
+//! query as it is now, while the field keeps the keyboard), Esc clears the query (or,
 //! when it is empty, hands the keyboard to the editor). The state and the actions are
 //! `AppState`'s (`folder_search_state.rs`).
 //!
 //! The field is built once with the sidebar, so it keeps its caret while the rows under it (a
 //! `Rebuilder` keyed on which of them show) come and go. The sidebar can be narrow: the field
 //! takes its width, the toggles are small enough to stay on one row, and the limit and the
-//! status are elided with the whole text as their tooltip.
+//! status are elided with the whole text as their tooltip. The status's tooltip also lists what
+//! was not searched when the line only counts it.
 
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::Arc;
@@ -68,12 +70,12 @@ fn build_details(state: &AppState) -> Box<dyn Widget> {
     }
     if state.folder_search_active() {
         column.push(options_row(state), 0.0);
-        let status = state.clone();
+        let (status, details) = (state.clone(), state.clone());
         column.push(
             Box::new(
                 LiveText::new(state, move || status.folder_search_status())
                     .with_font_size(SMALL_FONT_SIZE)
-                    .with_tooltip_when_elided()
+                    .with_details(move || details.folder_search_status_details())
                     .with_name("folder-search-status"),
             ),
             0.0,
@@ -154,7 +156,7 @@ fn options_row(state: &AppState) -> Box<dyn Widget> {
         toggle(
             state,
             &eye,
-            "Include ignored files",
+            "Search ignored files too",
             "folder-search-ignored",
             AppState::toggle_folder_search_ignored,
             AppState::folder_search_includes_ignored,
@@ -264,7 +266,11 @@ impl Widget for QueryField {
 
     fn paint(&mut self, _ctx: &mut dyn DrawCtx) {}
 
-    fn on_event(&mut self, _event: &Event) -> EventResult {
+    /// The field leaves the loss of its focus to its parents to see too.
+    fn on_event(&mut self, event: &Event) -> EventResult {
+        if matches!(event, Event::FocusLost) {
+            self.state.left_folder_search_field();
+        }
         EventResult::Ignored
     }
 }

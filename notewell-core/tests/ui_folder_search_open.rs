@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 use agg_gui::{platform::override_platform_for_thread, Key, Modifiers, MouseButton};
 use common::search::{Search, ROOT};
 use common::DESKTOP;
+use notewell_core::ui::folder_search_state::ResultRow;
 use notewell_core::ui::folder_tree_menu::FIND_LABEL;
 use notewell_core::ui::handle_shortcut;
 
@@ -49,6 +50,50 @@ fn the_shortcut_searches_for_the_selection_and_selects_the_query() {
     s.press_command_shift('f');
     s.type_text("hay");
     assert_eq!(s.query(), "hay");
+}
+
+#[test]
+fn the_shortcut_on_a_match_opened_from_the_results_keeps_the_search() {
+    let mut s = Search::new(DESKTOP);
+    s.search("needle");
+    s.click_named("folder-search-regex");
+    s.search("needle|hay");
+    let before = s.listed();
+    s.click_row(ResultRow::Match(0, 2));
+    assert_eq!(s.selected_text(), "Needle");
+    s.press_command_shift('f');
+    assert_eq!(s.query(), "needle|hay");
+    assert_eq!(s.listed(), before);
+    assert!(!s.h.state.folder_search_busy(), "nothing searched again");
+    assert_eq!(s.h.state.selected_result(), Some(ResultRow::Match(0, 2)));
+    s.type_text("two");
+    assert_eq!(s.query(), "two", "the query was selected");
+    // Another selection of the user's own is a new query, the same words elsewhere too.
+    s.search("needle|hay");
+    s.click_row(ResultRow::Match(0, 2));
+    s.select(10, 16);
+    s.press_command_shift('f');
+    assert_eq!(s.query(), "needle");
+    // With the query cleared there is no search to keep.
+    s.click_row(ResultRow::Match(0, 1));
+    s.h.state.clear_folder_search();
+    s.press_command_shift('f');
+    assert_eq!(s.query(), "Needle");
+}
+
+#[test]
+fn a_selection_is_searched_for_as_it_is_written_with_regex_on() {
+    let mut s = Search::with_files(DESKTOP, |p| {
+        p.insert_file(format!("{ROOT}/call.txt"), "f(a.b)\nfaxb\n");
+    });
+    s.h.open(&[&format!("{ROOT}/call.txt")]);
+    s.search("x");
+    s.click_named("folder-search-regex");
+    s.select(0, 6);
+    s.press_command_shift('f');
+    s.finish();
+    assert_eq!(s.query(), r"f\(a\.b\)");
+    assert_eq!(s.listed(), ["call.txt: 1", "1: f(a.b)"]);
 }
 
 #[test]

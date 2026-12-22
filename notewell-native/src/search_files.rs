@@ -5,7 +5,7 @@
 //!
 //! - a listing takes each entry's kind from the folder itself (`DirEntry::file_type`), with a
 //!   look at the file system only for a link, to tell a link to a folder (a junction too), which
-//!   the search does not follow, from one to a file. A link leading nowhere is listed as a
+//!   the search counts but does not follow, from one to a file. A link leading nowhere is listed as a
 //!   file, so the search counts it as unreadable;
 //! - a read looks at a file's length and first bytes before the rest, so a large or binary file
 //!   costs one small read, and it refuses anything but a regular file. On Unix that is checked
@@ -75,6 +75,7 @@ impl SearchFiles for DiskSearchFiles {
 fn kind_of(file_type: FileType, path: &Path) -> EntryKind {
     if file_type.is_symlink() {
         return match std::fs::metadata(path) {
+            Ok(meta) if meta.is_dir() => EntryKind::LinkedFolder,
             Ok(meta) if !meta.is_file() => EntryKind::Other,
             _ => EntryKind::LinkedFile,
         };

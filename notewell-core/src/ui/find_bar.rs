@@ -342,8 +342,8 @@ impl<W: Widget + 'static> Boxed for W {
 /// error.
 pub struct LiveText {
     font_size: f64,
-    /// Offer the whole text as the tooltip while it is elided.
-    tooltip_when_elided: bool,
+    /// The tooltip, when it offers one: what this gives, else the whole text while it is elided.
+    details: Option<Box<dyn Fn() -> Option<String>>>,
     bounds: Rect,
     children: Vec<Box<dyn Widget>>,
     base: WidgetBase,
@@ -362,7 +362,7 @@ impl LiveText {
             state: state.clone(),
             source: Box::new(source),
             font_size: FONT_SIZE,
-            tooltip_when_elided: false,
+            details: None,
         }
     }
 
@@ -372,8 +372,14 @@ impl LiveText {
     }
 
     /// Show the whole text as a tooltip while it does not fit.
-    pub fn with_tooltip_when_elided(mut self) -> LiveText {
-        self.tooltip_when_elided = true;
+    pub fn with_tooltip_when_elided(self) -> LiveText {
+        self.with_details(|| None)
+    }
+
+    /// Show what `details` gives as a tooltip, or, when it gives nothing, the whole text while
+    /// it does not fit.
+    pub fn with_details(mut self, details: impl Fn() -> Option<String> + 'static) -> LiveText {
+        self.details = Some(Box::new(details));
         self
     }
 
@@ -396,8 +402,8 @@ impl Widget for LiveText {
         let (text, error) = (self.source)();
         let font = Arc::clone(&self.state.fonts().ui);
         let shown = elide(&font, self.font_size, &text, (w - 16.0).max(0.0));
-        if self.tooltip_when_elided {
-            self.base.tooltip = (shown != text).then(|| text.clone());
+        if let Some(details) = &self.details {
+            self.base.tooltip = details().or_else(|| (shown != text).then(|| text.clone()));
         }
         if text.is_empty() {
             return;

@@ -374,6 +374,92 @@ fn a_huge_line_costs_no_rescans() {
     assert!(steps > 40, "{steps} steps");
 }
 
+const WORD_REGEX: SearchOptions = SearchOptions {
+    whole_word: true,
+    ..REGEX
+};
+
+/// A whole word search whose every try reads a 1 MB line to its end to be turned down there.
+#[test]
+fn a_costly_query_pauses_between_tries_and_leaves_the_file_for_the_next() {
+    let line = "a ".repeat(500_000);
+    let platform = tree(&[
+        ("/r/a.txt", &format!("a color\n{line}colors\na color\n")),
+        ("/r/b.txt", "one color"),
+    ]);
+    let files = PlatformFiles(Rc::clone(&platform) as Rc<dyn Platform>);
+    let mut results = Vec::new();
+    for budget in [Duration::from_millis(5), Duration::from_millis(40)] {
+        let mut search = engine("/r", ".*color", WORD_REGEX);
+        let mut found = Vec::new();
+        while !search.summary().done {
+            let start = Instant::now();
+            found.extend(search.step(&files, budget));
+            let took = start.elapsed();
+            assert!(took < budget + Duration::from_secs(1), "{took:?}");
+        }
+        results.push((found, search.summary()));
+    }
+    assert_eq!(results[0], results[1], "wherever it pauses");
+    let (found, summary) = &results[0];
+    assert_eq!(names(found), ["a.txt", "b.txt"]);
+    assert_eq!(found[0].matches.len(), 1, "what it had found is kept");
+    assert_eq!((summary.partly_searched, summary.files_searched), (1, 2));
+}
+
+#[test]
+fn an_ordinary_whole_word_search_of_the_largest_file_is_complete() {
+    let mut text = "other ".repeat((MAX_FILE_BYTES as usize - 4) / 6);
+    text.push_str(" the");
+    let platform = tree(&[("/r/a.txt", &text)]);
+    for options in [
+        WORD_REGEX,
+        SearchOptions {
+            regex: false,
+            ..WORD_REGEX
+        },
+    ] {
+        let mut search = engine("/r", "the", options);
+        let files = PlatformFiles(Rc::clone(&platform) as Rc<dyn Platform>);
+        let found = search.step(&files, Duration::MAX);
+        assert_eq!(found[0].matches.len(), 1);
+        assert_eq!(search.summary().partly_searched, 0);
+    }
+}
+
+#[test]
+fn an_unsaved_text_over_the_cap_is_skipped_as_too_large() {
+    let platform = tree(&[("/r/a.txt", "needle"), ("/r/b.txt", "needle")]);
+    let huge = "needle ".repeat(MAX_FILE_BYTES as usize / 7 + 1);
+    let new =
+        |overrides| FolderSearch::new("/r".into(), compiled("needle", PLAIN), false, overrides);
+    for search in [
+        new(HashMap::from([(PathBuf::from("/r/a.txt"), huge)])),
+        new(HashMap::new()).with_too_large(vec!["/r/a.txt".into()]),
+    ] {
+        let (found, summary) = run(&platform, search);
+        assert_eq!(names(&found), ["b.txt"], "not the stale text on disk");
+        assert_eq!((summary.skipped_too_large, summary.files_searched), (1, 1));
+    }
+    assert_eq!(platform.read_calls("/r/a.txt"), 0);
+}
+
+#[test]
+fn what_the_ignore_rules_leave_out_is_counted_without_a_walk() {
+    let files = [
+        ("/r/.gitignore", "out/\n*.log\n"),
+        ("/r/out/a.txt", "needle"),
+        ("/r/out/deep/b.txt", "needle"),
+        ("/r/a.log", "needle"),
+        ("/r/sub/b.log", "needle"),
+        ("/r/c.txt", "needle"),
+    ];
+    let (_, summary) = run(&tree(&files), engine("/r", "needle", PLAIN));
+    assert_eq!(summary.skipped_ignored, 3, "the folder once, and two files");
+    let all = FolderSearch::new("/r".into(), compiled("needle", PLAIN), true, HashMap::new());
+    assert_eq!(run(&tree(&files), all).1.skipped_ignored, 0);
+}
+
 /// The preview of the only match of `query` in `text`.
 fn preview_of(text: &str, query: &str, options: SearchOptions) -> (String, String, bool, bool) {
     let (found, _) = run(&tree(&[("/r/a.txt", text)]), engine("/r", query, options));

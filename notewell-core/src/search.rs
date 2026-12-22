@@ -139,7 +139,8 @@ impl MatchIter<'_, '_> {
 
     /// One try for the next match. A query that keeps turning ranges down (a whole word in a
     /// run of letters, an empty match at every place) can make very many of them before the
-    /// next match, so a walk that must stop in time (`folder_search/scan.rs`) counts tries.
+    /// next match, so a walk that must stop in time (`folder_search/scan.rs`) goes a try at a
+    /// time.
     pub fn attempt(&mut self) -> Attempt {
         let text = self.text;
         if self.pos > text.len() {
@@ -155,7 +156,7 @@ impl MatchIter<'_, '_> {
             return Attempt::Match(range);
         }
         self.pos = next_char_boundary(text, range.start);
-        Attempt::TurnedDown
+        Attempt::TurnedDown(range)
     }
 }
 
@@ -164,9 +165,9 @@ impl MatchIter<'_, '_> {
 pub enum Attempt {
     /// The next match.
     Match(Range<usize>),
-    /// The regex matched where the options (or its being empty) rule the match out; the walk
-    /// goes on after it.
-    TurnedDown,
+    /// The regex matched here, but the options (or its being empty) rule the match out. The
+    /// walk goes on one character after its start, so it reads the rest of the range again.
+    TurnedDown(Range<usize>),
     /// There are no more matches.
     End,
 }
@@ -178,7 +179,7 @@ impl Iterator for MatchIter<'_, '_> {
         loop {
             match self.attempt() {
                 Attempt::Match(range) => return Some(range),
-                Attempt::TurnedDown => {}
+                Attempt::TurnedDown(_) => {}
                 Attempt::End => return None,
             }
         }
