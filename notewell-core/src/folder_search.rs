@@ -21,6 +21,8 @@
 //! - **Limits.** The search stops at [`MAX_MATCHES`] matches. Lines are counted from one match
 //!   to the next and a preview looks only a window's length either side of its match
 //!   (`folder_search/scan.rs`), so many matches in one huge line cost no rescans.
+//! - **Going to a match.** The text may have changed since: [`locate`]
+//!   (`folder_search/locate.rs`) finds where a result's match is now.
 //!
 //! One piece of work lists one folder, opens one file, or makes a bounded number of tries for a
 //! match in an open one. The longest a piece can take is one regex search through a file of
@@ -40,9 +42,11 @@ use crate::platform::{entry_order, same_file_key, Platform, HIDDEN_NAME};
 use crate::search::Search;
 
 mod ignored;
+mod locate;
 mod running;
 mod scan;
 
+pub use locate::locate;
 pub use running::{Running, POLL_BUDGET};
 pub use scan::{FolderMatch, MatchPreview, PREVIEW_CHARS};
 

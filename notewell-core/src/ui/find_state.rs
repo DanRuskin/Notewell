@@ -197,15 +197,10 @@ impl AppState {
         if self.refuse_on_preview("Find") {
             return;
         }
-        let Some(active) = self.active() else {
+        if self.active().is_none() {
             return;
-        };
-        let selected = {
-            let st = active.edit.borrow();
-            st.selection_range()
-                .map(|(lo, hi)| st.text[lo..hi].to_owned())
-                .filter(|s| !s.contains('\n'))
-        };
+        }
+        let selected = self.one_line_selection();
         let cells = self.find_cells();
         if let Some(text) = selected {
             *cells.query.borrow_mut() = text;
@@ -515,7 +510,18 @@ impl AppState {
         (hi > lo).then_some(lo..hi)
     }
 
-    fn show_source_of_rendered_markdown(&self) {
+    /// The active buffer's selected text when it is one non-empty line (a query to start from).
+    pub(super) fn one_line_selection(&self) -> Option<String> {
+        let active = self.active()?;
+        let st = active.edit.borrow();
+        let (lo, hi) = st.selection_range()?;
+        let selected = &st.text[lo..hi];
+        (!selected.contains('\n')).then(|| selected.to_owned())
+    }
+
+    /// Switch a Markdown tab in the Rendered view to Split, and an SVG's picture to its Source,
+    /// so a selection in the source can be seen.
+    pub(super) fn show_source_of_rendered_markdown(&self) {
         let (rendered, svg_picture) = {
             let ws = self.workspace().borrow();
             let doc = ws.active_document();

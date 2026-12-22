@@ -20,7 +20,7 @@ use agg_gui::Key;
 /// Ctrl/Cmd+key shortcuts (with or without Shift) Notewell handles whose browser action would
 /// also run: S save (the browser's Save Page As; Shift+S save as), O open (Open File; Shift+O
 /// open folder), N new tab, W close tab, B sidebar (bookmarks), F find (the browser's find
-/// bar), H replace (history; Cmd+Option+F on macOS, see [`LEFT_TO_THE_BROWSER`]), G go to line
+/// bar; Shift+F searches the sidebar's files), H replace (history; Cmd+Option+F on macOS, see [`LEFT_TO_THE_BROWSER`]), G go to line
 /// (find next), `=` / `+` zoom in, `-` / `_` zoom out and 0 reset (the page zoom).
 pub const WEB_CLAIMED_SHORTCUTS: [char; 13] = [
     's', 'o', 'n', 'w', 'b', 'f', 'h', 'g', '=', '+', '-', '_', '0',

@@ -19,7 +19,7 @@ use agg_gui::{
 use common::{Harness, DESKTOP, NARROW};
 use notewell_core::samples::{demo_path, demo_platform, DEMO_ROOT};
 use notewell_core::ui::folder_tree::{FolderTree, ROW_HEIGHT};
-use notewell_core::ui::folder_tree_menu::show_in_file_manager_label;
+use notewell_core::ui::folder_tree_menu::{show_in_file_manager_label, FIND_LABEL};
 
 const HEADER: (&str, &str) = ("SidebarHeader", "sidebar-header");
 const TREE: (&str, &str) = ("FolderTree", "folder-tree");
@@ -84,6 +84,7 @@ fn assert_rows(h: &Harness, host: (&str, &str), want: &[&str]) {
         "Expand",
         "Collapse",
         "Open as Sidebar Folder",
+        FIND_LABEL,
         "Copy Path",
         "Copy Relative Path",
         "Copy Name",
@@ -166,6 +167,7 @@ fn a_folder_row_expands_collapses_and_becomes_the_root() {
         &[
             "Expand",
             "Open as Sidebar Folder",
+            FIND_LABEL,
             "Copy Path",
             "Copy Relative Path",
             "Copy Name",
@@ -223,7 +225,7 @@ fn the_header_menu_is_for_the_root_folder() {
     let mut h = with_desktop(DESKTOP);
     let show = show_in_file_manager_label();
     h.click_named_with(HEADER.1, MouseButton::Right);
-    assert_rows(&h, HEADER, &["Copy Path", "Copy Name", show]);
+    assert_rows(&h, HEADER, &[FIND_LABEL, "Copy Path", "Copy Name", show]);
     h.snapshot("tree-menu-header");
     choose(&mut h, HEADER, "Copy Path");
     assert_eq!(clipboard(), native(DEMO_ROOT));
@@ -284,11 +286,15 @@ fn without_a_desktop_its_entries_are_absent() {
     assert_rows(
         &h,
         TREE,
-        &[&["Expand", "Open as Sidebar Folder"][..], &copies].concat(),
+        &[
+            &["Expand", "Open as Sidebar Folder", FIND_LABEL][..],
+            &copies,
+        ]
+        .concat(),
     );
     choose(&mut h, TREE, "Copy Name");
     h.click_named_with(HEADER.1, MouseButton::Right);
-    assert_rows(&h, HEADER, &["Copy Path", "Copy Name"]);
+    assert_rows(&h, HEADER, &[FIND_LABEL, "Copy Path", "Copy Name"]);
 }
 
 #[test]

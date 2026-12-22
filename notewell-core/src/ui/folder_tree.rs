@@ -1,5 +1,8 @@
-//! The folder sidebar: a header with the root folder's name over `FolderTree`, a lazily
-//! expanded tree of the root's files and folders, scrolled by a stock `ScrollView`.
+//! The folder sidebar: a header with the root folder's name, the search field
+//! (`folder_search_panel.rs`), and under them `FolderTree`, a lazily expanded tree of the root's
+//! files and folders, scrolled by a stock `ScrollView`. While there is a query the results
+//! (`folder_search_results.rs`) take the tree's place; the tree is only hidden, so it comes back
+//! with its folders expanded and scrolled as they were.
 //!
 //! The tree lists a folder through `Platform::list_dir` (sorted folders first by the
 //! platform) only when it is first expanded, and lists it again each time it is expanded, so
@@ -18,13 +21,14 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use agg_gui::{
-    DrawCtx, Event, EventResult, FlexColumn, HAnchor, MouseButton, NamedTarget, Point, Rect,
-    ScrollView, Size, VAnchor, Widget, WidgetBase,
+    Conditional, DrawCtx, Event, EventResult, FlexColumn, HAnchor, MouseButton, NamedTarget, Point,
+    Rect, ScrollView, Size, VAnchor, Widget, WidgetBase,
 };
 
 use super::folder_tree_menu::{Target, TargetKind, TreeMenu};
 use super::kit::{elide, fill_rect, text_left};
 use super::state::AppState;
+use super::{folder_search_panel, folder_search_results};
 use crate::fonts::fa;
 use crate::language::Language;
 use crate::platform::{DirEntry, HIDDEN_NAME};
@@ -48,7 +52,7 @@ struct Row {
     expanded: bool,
 }
 
-/// The sidebar: header and scrolled tree.
+/// The sidebar: header, search panel, and the scrolled tree or the results in its place.
 pub fn build_sidebar(state: &AppState) -> Box<dyn Widget> {
     let tree = ScrollView::new(Box::new(
         FolderTree::new(state.clone()).with_name("folder-tree"),
@@ -56,6 +60,13 @@ pub fn build_sidebar(state: &AppState) -> Box<dyn Widget> {
     .horizontal(false)
     .with_h_anchor(HAnchor::STRETCH)
     .with_v_anchor(VAnchor::STRETCH);
+    let (tree_shown, results_shown) = state.sidebar_shown_cells();
+    let shown_while = |cell, child| {
+        Conditional::new(cell, child)
+            .with_h_anchor(HAnchor::STRETCH)
+            .with_v_anchor(VAnchor::STRETCH)
+    };
+    let results = folder_search_results::build_results(state);
     Box::new(
         FlexColumn::new()
             .with_gap(0.0)
@@ -65,7 +76,9 @@ pub fn build_sidebar(state: &AppState) -> Box<dyn Widget> {
             .add(Box::new(
                 SidebarHeader::new(state.clone()).with_name("sidebar-header"),
             ))
-            .add_flex(Box::new(tree), 1.0)
+            .add(folder_search_panel::build_search_panel(state))
+            .add_flex(Box::new(shown_while(tree_shown, Box::new(tree))), 1.0)
+            .add_flex(Box::new(shown_while(results_shown, results)), 1.0)
             .with_name("sidebar"),
     )
 }
@@ -380,14 +393,8 @@ impl Widget for FolderTree {
                 } else {
                     fa::FOLDER
                 }
-            } else if agg_view3d::mesh_extension(std::path::Path::new(&row.name)).is_some() {
-                fa::CUBE
-            } else if is_picture_name(&row.name) {
-                fa::FILE_IMAGE_O
-            } else if Language::from_file_name(&row.name) == Language::Plain {
-                fa::FILE_TEXT_O
             } else {
-                fa::FILE_CODE_O
+                file_icon(&row.name)
             };
             ctx.set_fill_color(if row.is_dir { v.accent } else { v.text_dim });
             text_left(ctx, &font, 12.0, &icon.to_string(), x, cy);
@@ -472,6 +479,19 @@ pub(super) fn folder_name(path: &Path) -> String {
     path.file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_else(|| path.display().to_string())
+}
+
+/// The icon of a file called `name`, by its name alone.
+pub(super) fn file_icon(name: &str) -> char {
+    if agg_view3d::mesh_extension(Path::new(name)).is_some() {
+        fa::CUBE
+    } else if is_picture_name(name) {
+        fa::FILE_IMAGE_O
+    } else if Language::from_file_name(name) == Language::Plain {
+        fa::FILE_TEXT_O
+    } else {
+        fa::FILE_CODE_O
+    }
 }
 
 /// Whether a file called `name` is named like a picture (its icon only).

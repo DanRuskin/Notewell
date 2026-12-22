@@ -84,8 +84,12 @@ pub mod fa {
     /// 3D models in the file tree.
     pub const CUBE: char = '\u{f1b2}';
 
+    /// Search the files .gitignore lists too (`eye`).
+    pub const EYE: char = '\u{f06e}';
+
     /// Every code point above, for the coverage test.
-    pub const ALL: [char; 30] = [
+    pub const ALL: [char; 31] = [
+        EYE,
         CUBE,
         FILE_O,
         FOLDER_OPEN,

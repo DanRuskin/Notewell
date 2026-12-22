@@ -14,9 +14,13 @@
 //! parallel test has queued for its next layout made `ui_images.rs` fail about one run in
 //! three).
 //!
+//! [`search::Search`] drives the search in the sidebar's files on top of it.
+//!
 //! `NOTEWELL_SNAPSHOT_DIR=dir` makes [`Harness::snapshot`] write PNGs there.
 
 #![allow(dead_code)]
+
+pub mod search;
 
 use std::path::{Path, PathBuf};
 use std::rc::Rc;

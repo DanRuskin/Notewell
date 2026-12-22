@@ -3,7 +3,8 @@
 //!
 //! [`TreeMenu`] hosts agg-gui's `PopupMenu` for a widget of the sidebar, the way
 //! `recent_menu.rs` does for the Open button: `FolderTree` and `SidebarHeader`
-//! (`folder_tree.rs`) each own one and forward their paint, events and overlay to it. The menu
+//! (`folder_tree.rs`) and the search results (`folder_search_results.rs`) each own one and
+//! forward their paint, events and overlay to it. The menu
 //! opens at the pointer and paints from the global overlay, so neither the scroll view nor the
 //! narrow sidebar cuts it off. It is modal while open: a press outside only closes it, and the
 //! wheel does not scroll the tree out from under it.
@@ -33,11 +34,15 @@ const FONT_SIZE: f64 = 13.0;
 const OPEN: &str = "open";
 const TOGGLE: &str = "toggle";
 const SET_ROOT: &str = "set-root";
+const FIND: &str = "find-in-folder";
 const COPY_PATH: &str = "copy-path";
 const COPY_RELATIVE: &str = "copy-relative-path";
 const COPY_NAME: &str = "copy-name";
 const SHOW: &str = "show-in-file-manager";
 const DEFAULT_APP: &str = "open-in-default-app";
+
+/// The label of the entry that searches the files of a folder.
+pub const FIND_LABEL: &str = "Find in Folder...";
 
 /// What was right-clicked.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -78,9 +83,10 @@ fn entries(kind: TargetKind, desktop: bool) -> Vec<MenuEntry> {
         TargetKind::Folder { expanded } => out.extend([
             item(if expanded { "Collapse" } else { "Expand" }, TOGGLE),
             item("Open as Sidebar Folder", SET_ROOT),
+            item(FIND_LABEL, FIND),
             MenuEntry::Separator,
         ]),
-        TargetKind::Root => {}
+        TargetKind::Root => out.extend([item(FIND_LABEL, FIND), MenuEntry::Separator]),
     }
     out.push(item("Copy Path", COPY_PATH));
     if kind != TargetKind::Root {
@@ -102,9 +108,12 @@ fn entries(kind: TargetKind, desktop: bool) -> Vec<MenuEntry> {
 fn run(state: &AppState, target: Target, action: &str) -> Option<PathBuf> {
     let Target { path, root, .. } = target;
     match action {
-        OPEN => state.open_pinned(&path),
+        OPEN => {
+            state.open_pinned(&path);
+        }
         TOGGLE => return Some(path),
         SET_ROOT => state.set_sidebar_root(path),
+        FIND => state.find_in_folder(&path),
         COPY_PATH => state.copy_text(&native_path(&path)),
         COPY_RELATIVE => {
             state.copy_text(&native_path(path.strip_prefix(&root).unwrap_or(&path)));
