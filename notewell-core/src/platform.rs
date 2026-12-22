@@ -20,16 +20,24 @@
 //! and the whole file in memory) for platforms where a copy costs nothing worth saving.
 
 use std::cell::{Cell, RefCell};
+use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::io;
 use std::path::{Component, Path, PathBuf};
+use std::sync::Arc;
 
+use crate::folder_search::SearchFiles;
 use crate::snippets::LocalDateTime;
 
+mod desktop;
 mod dropped;
 mod snippet_source;
 
 pub use dropped::{dropped_file_name, numbered_file_name, DROPPED_FOLDER};
+
+/// The one entry name neither the sidebar nor the search across it shows: a repository's
+/// internals, or a submodule's pointer file.
+pub const HIDDEN_NAME: &str = ".git";
 
 /// One entry of a folder listing.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -139,6 +147,11 @@ pub trait Platform {
     /// The entries of the folder at `path`, sorted with [`sort_entries`]. Errors when `path` is
     /// not a folder (which is how the core tells folders from files).
     fn list_dir(&self, path: &Path) -> io::Result<Vec<DirEntry>>;
+    /// The platform's files for a search on a thread (`folder_search.rs`); `None`, the default,
+    /// where they can only be read on the UI thread, which then searches a piece per frame.
+    fn search_files(&self) -> Option<Arc<dyn SearchFiles + Send + Sync>> {
+        None
+    }
     /// Ask the user for files to open; empty when cancelled.
     fn pick_open_files(&self) -> Vec<PathBuf>;
     /// Ask the user for a folder to show in the sidebar; `None` when cancelled.
@@ -188,6 +201,24 @@ pub trait Platform {
         let _ = in_use;
         Vec::new()
     }
+    /// Whether there is a desktop to hand a path to: a file manager
+    /// ([`show_in_file_manager`](Self::show_in_file_manager)) and default apps
+    /// ([`open_in_default_app`](Self::open_in_default_app)). The sidebar's menu lists its
+    /// entries for them only when there is. `false` by default, as in a browser.
+    fn can_show_in_file_manager(&self) -> bool {
+        false
+    }
+    /// Show the file or folder at `path` in the system's file manager, selected where the
+    /// file manager can. `Ok` means it was asked to; a path that no longer exists is an
+    /// [`io::ErrorKind::NotFound`] error. The default refuses.
+    fn show_in_file_manager(&self, path: &Path) -> io::Result<()> {
+        Err(no_desktop(path))
+    }
+    /// Open the file at `path` in the app the system opens such files with, with the errors
+    /// of [`show_in_file_manager`](Self::show_in_file_manager). The default refuses.
+    fn open_in_default_app(&self, path: &Path) -> io::Result<()> {
+        Err(no_desktop(path))
+    }
     /// The local date and time now, which snippet date variables read (`snippets/`). The
     /// default knows no time zone and reports UTC; the shells report the local zone.
     fn local_date_time(&self) -> LocalDateTime {
@@ -232,7 +263,7 @@ pub fn lexical_normalize(path: &Path) -> PathBuf {
 
 /// True when two paths (already passed through [`Platform::canonical_path`]) name the same
 /// file: component by component, ignoring case on Windows (whose file systems do), exactly
-/// elsewhere. The one place path case folding happens.
+/// elsewhere. This and [`same_file_key`] are the only places path case folding happens.
 pub fn same_file_path(a: &Path, b: &Path) -> bool {
     if cfg!(windows) {
         let mut a = a.components();
@@ -255,15 +286,30 @@ pub fn same_file_path(a: &Path, b: &Path) -> bool {
     }
 }
 
-/// Sort a folder listing the way the sidebar shows it: folders first, then names compared
-/// case-insensitively (ties broken case-sensitively so the order is total).
+/// A map key for `path` (already passed through [`Platform::canonical_path`]): the keys of two
+/// paths are equal exactly when [`same_file_path`] says they name the same file.
+pub fn same_file_key(path: &Path) -> PathBuf {
+    if cfg!(windows) {
+        path.components()
+            .map(|c| c.as_os_str().to_string_lossy().to_lowercase())
+            .collect()
+    } else {
+        path.to_path_buf()
+    }
+}
+
+/// Sort a folder listing the way the sidebar shows it ([`entry_order`]).
 pub fn sort_entries(entries: &mut [DirEntry]) {
-    entries.sort_by(|a, b| {
-        b.is_dir
-            .cmp(&a.is_dir)
-            .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
-            .then_with(|| a.name.cmp(&b.name))
-    });
+    entries.sort_by(|a, b| entry_order((&a.name, a.is_dir), (&b.name, b.is_dir)));
+}
+
+/// The sidebar's order of two entries of a folder, each a name and whether it is a folder:
+/// folders first, then names compared case-insensitively (ties broken case-sensitively so the
+/// order is total).
+pub fn entry_order(a: (&str, bool), b: (&str, bool)) -> Ordering {
+    b.1.cmp(&a.1)
+        .then_with(|| a.0.to_lowercase().cmp(&b.0.to_lowercase()))
+        .then_with(|| a.0.cmp(b.0))
 }
 
 /// An in-memory [`Platform`]: a writable file tree keyed by forward-slash paths rooted at `/`
@@ -303,6 +349,8 @@ pub struct MemoryPlatform {
     links: RefCell<BTreeMap<String, String>>,
     /// The fixed clock and snippet files the tests set (`platform/snippet_source.rs`).
     snippets: RefCell<snippet_source::SnippetSource>,
+    /// The paths handed to the desktop the tests turned on (`platform/desktop.rs`).
+    desktop: RefCell<desktop::DesktopRecord>,
 }
 
 impl MemoryPlatform {
@@ -479,6 +527,18 @@ impl Platform for MemoryPlatform {
 
     fn release_imported_files(&self, in_use: &dyn Fn(&Path) -> bool) -> Vec<PathBuf> {
         self.release_dropped(in_use)
+    }
+
+    fn can_show_in_file_manager(&self) -> bool {
+        self.desktop.borrow().allowed
+    }
+
+    fn show_in_file_manager(&self, path: &Path) -> io::Result<()> {
+        self.record_shown(path)
+    }
+
+    fn open_in_default_app(&self, path: &Path) -> io::Result<()> {
+        self.record_opened(path)
     }
 
     fn local_date_time(&self) -> LocalDateTime {
@@ -680,6 +740,14 @@ pub fn too_large(path: &Path, cap: u64) -> io::Error {
     io::Error::new(
         io::ErrorKind::InvalidData,
         format!("{} is larger than {cap} bytes", path.display()),
+    )
+}
+
+/// The error of handing `path` to a desktop where there is none.
+fn no_desktop(path: &Path) -> io::Error {
+    io::Error::new(
+        io::ErrorKind::Unsupported,
+        format!("{} has no desktop to go to here", path.display()),
     )
 }
 

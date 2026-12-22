@@ -10,7 +10,8 @@
 //! [`DocId`], not index, because indices shift as tabs close.
 //!
 //! Find / Replace and Go to line keep their state in [`FindCells`] (one per app, so it
-//! survives tab switches); their actions are in `find_state.rs`. The theme (System / Light /
+//! survives tab switches); their actions are in `find_state.rs`, and those of the search in the
+//! sidebar's files in `folder_search_state.rs`. The theme (System / Light /
 //! Dark, and following the OS) is in `theme_state.rs`; following the files on disk and the
 //! questions it asks in `disk_state.rs`; the recent files in `recent_menu.rs`; the zoom in
 //! `zoom.rs`; the user snippets in `snippet_state.rs`.
@@ -28,6 +29,7 @@ use agg_gui::SplitterRatio;
 
 use super::disk_state::{is_changed_on_disk, DiskCells};
 use super::find_state::FindCells;
+use super::folder_search_state::FolderSearchCells;
 use super::snippet_state::{append_message, snippet_problems, SnippetCells};
 use super::theme_state::{os_theme_detector, ThemeCells, ThemeDetector};
 use crate::document::{Document, MarkdownView};
@@ -66,6 +68,7 @@ pub struct AppState {
     fonts: Fonts,
     ui: Rc<UiCells>,
     find: Rc<FindCells>,
+    folder_search: Rc<FolderSearchCells>,
     theme: Rc<ThemeCells>,
     disk: Rc<DiskCells>,
     snippets: Rc<SnippetCells>,
@@ -107,6 +110,7 @@ impl AppState {
                 pending_focus: Cell::new(None),
             }),
             find: Rc::new(FindCells::default()),
+            folder_search: Rc::new(FolderSearchCells::default()),
             theme: Rc::new(ThemeCells::new(detect)),
             disk: Rc::new(DiskCells::default()),
             snippets: Rc::new(snippets),
@@ -188,6 +192,11 @@ impl AppState {
         &self.find
     }
 
+    /// The sidebar search's state (`folder_search_state.rs`).
+    pub(super) fn folder_search_cells(&self) -> &FolderSearchCells {
+        &self.folder_search
+    }
+
     /// The loaded user snippets (`snippet_state.rs`).
     pub(super) fn snippet_cells(&self) -> &SnippetCells {
         &self.snippets
@@ -222,9 +231,11 @@ impl AppState {
     /// Once per frame (the tree calls it from layout; the native shell also from `on_frame`):
     /// keep an edited preview tab, push a changed window title to the platform, drop a close
     /// queue whose sheet was dismissed some other way, follow the OS theme while on System
-    /// ([`AppState::poll_system_theme`]) and look at the files under the open tabs
-    /// ([`AppState::poll_disk`]), each at most every couple of seconds, and read the snippets
-    /// again after a file in their folder was saved (`snippet_state.rs`).
+    /// ([`AppState::poll_system_theme`]) and look at the files under the open tabs and the
+    /// sidebar's folders ([`AppState::poll_disk`]), each at most every couple of seconds, after a
+    /// save list the sidebar's folders again (`folder_tree.rs`) and read the snippets again when
+    /// the file is in their folder (`snippet_state.rs`), and move the search in the sidebar's
+    /// files along (`folder_search_state.rs`).
     pub fn sync_frame(&self) {
         self.poll_system_theme();
         self.poll_disk();
@@ -233,6 +244,7 @@ impl AppState {
             self.refresh_sidebar();
             self.reload_snippets_after_saves(&saved);
         }
+        self.poll_folder_search();
         let title = {
             let mut ws = self.workspace.borrow_mut();
             ws.pin_edited_previews();
@@ -277,7 +289,8 @@ impl AppState {
     }
 
     /// Open files and folders as pinned tabs / the sidebar root; failures go to the status bar.
-    pub fn open_paths(&self, paths: &[PathBuf]) {
+    /// Returns whether all opened.
+    pub fn open_paths(&self, paths: &[PathBuf]) -> bool {
         let failures = self
             .workspace
             .borrow_mut()
@@ -291,26 +304,29 @@ impl AppState {
                 changed();
             }
         }
+        failures.is_empty()
     }
 
-    /// Open `path` as the preview tab (a single click in the sidebar).
-    pub fn open_preview(&self, path: &Path) {
+    /// Open `path` as the preview tab (a single click in the sidebar). Returns whether it opened;
+    /// a failure goes to the status bar.
+    pub fn open_preview(&self, path: &Path) -> bool {
         let result = self
             .workspace
             .borrow_mut()
             .open_preview(&*self.platform, path);
-        match result {
+        match &result {
             Ok(_) => {
                 self.note_picture_name_mismatch();
                 changed();
             }
             Err(err) => self.set_message(format!("Could not open {}: {err}", path.display())),
         }
+        result.is_ok()
     }
 
-    /// Open `path` as an ordinary tab (a double click in the sidebar).
-    pub fn open_pinned(&self, path: &Path) {
-        self.open_paths(&[path.to_path_buf()]);
+    /// Open `path` as an ordinary tab (a double click in the sidebar). Returns whether it opened.
+    pub fn open_pinned(&self, path: &Path) -> bool {
+        self.open_paths(&[path.to_path_buf()])
     }
 
     // ---- saving -----------------------------------------------------------------------
@@ -452,11 +468,16 @@ impl AppState {
             .workspace
             .borrow()
             .document(index)
-            .and_then(|d| d.path().map(|p| p.display().to_string()));
+            .and_then(|d| d.path().map(native_path));
         if let Some(path) = path {
-            agg_gui::clipboard::set_text(&path);
-            self.set_message(format!("Copied {path}"));
+            self.copy_text(&path);
         }
+    }
+
+    /// Put `text` (a path or a name) on the clipboard and say so in the status bar.
+    pub fn copy_text(&self, text: &str) {
+        agg_gui::clipboard::set_text(text);
+        self.set_message(format!("Copied {text}"));
     }
 
     /// Show tab `index`'s folder in the sidebar.
@@ -616,6 +637,13 @@ impl AppState {
 /// Ask for a new frame after a change made outside a widget's own event handling.
 pub(super) fn changed() {
     agg_gui::animation::request_draw();
+}
+
+/// `path` as text the way this system writes it: one kind of separator (backslashes on
+/// Windows, where a path may have been given with either), for the clipboard and messages.
+pub(super) fn native_path(path: &Path) -> String {
+    let native: PathBuf = path.components().collect();
+    native.display().to_string()
 }
 
 /// The index of the open document with identity `id`.

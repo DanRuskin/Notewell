@@ -19,7 +19,9 @@
 //! A panic is saved by the `crash-report` crate in the session's folder; the next start sends it
 //! (when the user chose "always") or asks once with the crate's prompt over the app.
 
+mod desktop;
 mod platform;
+mod search_files;
 mod snippet_files;
 
 use std::path::PathBuf;

@@ -2,10 +2,12 @@
 //!
 //! 1. [`toolbar`] — the sidebar toggle, file actions, view toggles, the Markdown view switch,
 //!    across the whole window;
-//! 2. the body — the folder sidebar ([`folder_tree`]) and the editor column side by side in a
-//!    `Splitter`, or the editor column alone (the full width) while the sidebar is hidden or
-//!    there is no folder. As in VS Code the sidebar runs from under the toolbar down to the
-//!    status bar, and the tabs sit beside it rather than above it. The editor column is
+//! 2. the body — the folder sidebar ([`folder_tree`], with [`folder_tree_menu`], its
+//!    right-click menu, the search field of `folder_search_panel` and the
+//!    [`folder_search_results`] that take the tree's place) and the editor column side by side in a `Splitter`, or the editor
+//!    column alone (the full width) while the sidebar is hidden or there is no folder. As in
+//!    VS Code the sidebar runs from under the toolbar down to the status bar, and the tabs sit
+//!    beside it rather than above it. The editor column is
 //!    [`doc_tabs`] (agg-gui's `DocumentTabs` strip on the workspace, with [`doc_tabs_menu`], its
 //!    right-click menu), then,
 //!    while find is open, the [`find_bar`], then, while the file changed or vanished on disk,
@@ -22,7 +24,8 @@
 //! ([`goto_line`]) and the disk question sheet ([`disk_sheet`], Reload over edits / Overwrite
 //! a changed file), then a zero-size [`LateFocus`] that makes `AppState::focus_later`'s focus
 //! request after everything else has laid out. [`state`] holds `AppState`, the actions every
-//! part triggers ([`find_state`] the find and Go to line ones, [`theme_state`] the theme and
+//! part triggers ([`find_state`] the find and Go to line ones,
+//! [`folder_search_state`] the search in the sidebar's files, [`theme_state`] the theme and
 //! following the OS theme, [`disk_state`] the files changing on disk, [`zoom`] the editor
 //! zoom, [`snippet_state`] the user snippets, which [`snippet_suggest`] lists in the editor as
 //! a prefix is typed); [`theme_menu`] is the toolbar's theme button and its menu,
@@ -36,11 +39,13 @@
 //! sidebar's width live in `AppState`, so they carry over); the tab strip, the tree and
 //! the status bar read the workspace live while painting. Typing does not bump
 //! `Workspace::version`, so a zero-height [`FrameSync`] widget runs `AppState::sync_frame`
-//! on every layout (pinning an edited preview tab, updating the window title).
+//! on every layout (pinning an edited preview tab, updating the window title, moving the search
+//! in the sidebar's files along, for which it also asks for the frames).
 //!
 //! Shortcuts go through `App::set_global_key_handler` (keys the focused widget left alone),
 //! with the platform's command key (Cmd on macOS, Ctrl elsewhere): N new, O open files,
 //! Shift+O open folder, S save, Shift+S save as, Alt+S save all, W close, B sidebar, F find,
+//! Shift+F search in the sidebar's files,
 //! H replace (Option+F on macOS, where Cmd+H is the system's Hide; [`is_replace_shortcut`]),
 //! G go to line, Shift+T reopen the last closed tab, = or + zoom in, - zoom out,
 //! 0 reset the zoom (on a picture's tab the zoom keys zoom the picture and 0 fits it, and
@@ -75,7 +80,11 @@ pub mod editor;
 pub mod file_drop;
 pub mod find_bar;
 pub mod find_state;
+mod folder_search_panel;
+pub mod folder_search_results;
+pub mod folder_search_state;
 pub mod folder_tree;
+pub mod folder_tree_menu;
 pub mod goto_line;
 pub mod gutter;
 pub mod image_paths;
@@ -236,6 +245,7 @@ pub fn handle_shortcut(state: &AppState, key: &Key, mods: Modifiers) -> bool {
             'w' => state.close_active(),
             'b' => state.toggle_sidebar(),
             _ if is_replace_shortcut(*c, mods, mac()) => state.open_find(true),
+            'f' if mods.shift && !mods.alt => state.open_folder_search(),
             'f' => state.open_find(false),
             'g' => state.open_goto(),
             _ => return false,
@@ -302,6 +312,16 @@ impl Widget for FrameSync {
         Size::new(available.width, 0.0)
     }
 
+    /// The search in the sidebar's files moves along in `sync_frame`: frames one after another
+    /// while it runs, whether or not the sidebar shows.
+    fn needs_draw(&self) -> bool {
+        self.state.folder_search_wants_frame()
+    }
+
+    fn next_draw_deadline(&self) -> Option<web_time::Instant> {
+        self.state.folder_search_due()
+    }
+
     fn paint(&mut self, _ctx: &mut dyn DrawCtx) {}
 
     fn hit_test(&self, _local_pos: agg_gui::Point) -> bool {
@@ -315,7 +335,8 @@ impl Widget for FrameSync {
 
 /// A zero-size widget, last in the root `Stack`, that makes the focus request
 /// `AppState::focus_later` left once the rest of the tree has laid out, so it wins over the
-/// request a rebuilt editor makes while it builds.
+/// request a rebuilt editor makes while it builds. For the same reason it selects the match of a
+/// search result whose file was just opened (`AppState::select_pending_match`).
 pub struct LateFocus {
     bounds: Rect,
     children: Vec<Box<dyn Widget>>,
@@ -341,6 +362,7 @@ impl Widget for LateFocus {
         if let Some(id) = self.state.take_pending_focus() {
             agg_gui::focus::request_focus(id);
         }
+        self.state.select_pending_match();
         Size::new(0.0, 0.0)
     }
 

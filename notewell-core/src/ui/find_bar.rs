@@ -249,7 +249,7 @@ fn replace_row(state: &AppState) -> Box<dyn Widget> {
 }
 
 /// An option toggle: its label, tooltip, widget name, action, and whether it is lit.
-type Toggle = (
+pub(super) type Toggle = (
     &'static str,
     &'static str,
     &'static str,
@@ -287,7 +287,7 @@ fn field(state: &AppState, placeholder: &str) -> TextField {
 }
 
 /// A flat icon button.
-fn icon(
+pub(super) fn icon(
     state: &AppState,
     glyph: char,
     tooltip: String,
@@ -303,7 +303,7 @@ fn icon(
 /// A flat button with a short text label. A press takes the keyboard from the field that had
 /// it (agg-gui's click-to-focus rule clears focus on a button that does not take it), so a
 /// button that keeps the user in a field names it in `refocus` and hands the keyboard back.
-fn text_button(
+pub(super) fn text_button(
     state: &AppState,
     label: &str,
     tooltip: String,
@@ -341,6 +341,9 @@ impl<W: Widget + 'static> Boxed for W {
 /// result and the Go to line sheet's error. The flag the source returns paints it as an
 /// error.
 pub struct LiveText {
+    font_size: f64,
+    /// The tooltip, when it offers one: what this gives, else the whole text while it is elided.
+    details: Option<Box<dyn Fn() -> Option<String>>>,
     bounds: Rect,
     children: Vec<Box<dyn Widget>>,
     base: WidgetBase,
@@ -358,7 +361,26 @@ impl LiveText {
             base,
             state: state.clone(),
             source: Box::new(source),
+            font_size: FONT_SIZE,
+            details: None,
         }
+    }
+
+    pub fn with_font_size(mut self, size: f64) -> LiveText {
+        self.font_size = size;
+        self
+    }
+
+    /// Show the whole text as a tooltip while it does not fit.
+    pub fn with_tooltip_when_elided(self) -> LiveText {
+        self.with_details(|| None)
+    }
+
+    /// Show what `details` gives as a tooltip, or, when it gives nothing, the whole text while
+    /// it does not fit.
+    pub fn with_details(mut self, details: impl Fn() -> Option<String> + 'static) -> LiveText {
+        self.details = Some(Box::new(details));
+        self
     }
 
     /// The text it shows now.
@@ -378,18 +400,21 @@ impl Widget for LiveText {
         let v = ctx.visuals();
         let (w, h) = (self.bounds.width, self.bounds.height);
         let (text, error) = (self.source)();
+        let font = Arc::clone(&self.state.fonts().ui);
+        let shown = elide(&font, self.font_size, &text, (w - 16.0).max(0.0));
+        if let Some(details) = &self.details {
+            self.base.tooltip = details().or_else(|| (shown != text).then(|| text.clone()));
+        }
         if text.is_empty() {
             return;
         }
-        let font = Arc::clone(&self.state.fonts().ui);
-        let shown = elide(&font, FONT_SIZE, &text, (w - 16.0).max(0.0));
         let color = match (error, v.is_dark()) {
             (false, _) => v.text_dim,
             (true, true) => Color::rgb(1.0, 0.5, 0.45),
             (true, false) => Color::rgb(0.75, 0.1, 0.1),
         };
         ctx.set_fill_color(color);
-        text_left(ctx, &font, FONT_SIZE, &shown, 8.0, h / 2.0);
+        text_left(ctx, &font, self.font_size, &shown, 8.0, h / 2.0);
     }
 
     fn on_event(&mut self, _event: &Event) -> EventResult {

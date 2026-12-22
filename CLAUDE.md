@@ -122,5 +122,5 @@ Built in order; each step lands with tests.
    sources beside the app with a generated manifest and the viewer fetches a file only when
    it is opened, so the app's download does not grow (no hand-kept `include_str!` lists).
    Prove it on one or two apps (Critters, HDTreeMap) before rolling it out to the rest.
-6. Later: find in folder, multiple cursors, folding, minimap, compare two files, Markdown
+6. Later: multiple cursors, folding, minimap, compare two files, Markdown
    outline, command palette, export Markdown to HTML/PDF.

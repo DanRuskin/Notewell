@@ -36,6 +36,12 @@ Notewell's own source code.
 - **Drop files** on the window to open them (in the browser too, where Open shows the
   browser's file picker).
 - **Folder sidebar** — the folder you are working in, as a tree (Ctrl+B to hide).
+  Right-click a file or folder to copy its path or name, show it in your file manager or open
+  it in its default app.
+- **Search in files** — type in the field above the tree to find text in every file of the
+  folder, with match case, whole word and regular expressions. Click a match to open its file
+  there. Unsaved edits are searched too; files `.gitignore` lists are skipped unless you turn
+  them on. Right-click a folder and pick "Find in Folder..." to search only there.
 - **Your files stay yours** — encoding (UTF-8, UTF-8 with BOM, UTF-16) and line endings
   (LF, CRLF, CR) are kept on save and shown in the status bar; a file that is not valid text
   opens read-only, and saves replace the file only once the new copy is fully written.
@@ -100,6 +106,9 @@ occur in either order when the OS allows drawing to a hidden window.
 | F6 / Shift+F6 | Move the keyboard to the next / previous area (desktop; browsers use F6 for the address bar) |
 | Ctrl+B | Show or hide the sidebar (outside the Markdown editor, where it is bold) |
 | Ctrl+F | Find (the selection, if one line, becomes the query) |
+| Ctrl+Shift+F | Search in the sidebar folder's files (the selection, if one line, becomes the query) |
+| In the search field: Enter / Down / Esc | Search now / go to the results / clear, then back to the editor |
+| In the search results: Up / Down, Enter, Left / Right, Esc | Show the previous / next match, go to it in the editor, collapse / expand a file, back to the field |
 | Ctrl+H (Cmd+Option+F on macOS, where Cmd+H hides the app) | Find and replace |
 | F3 / Shift+F3, Enter / Shift+Enter in the find bar | Next / previous match |
 | Ctrl+G, click "Ln x, Col y" | Go to line (`line` or `line:column`) |

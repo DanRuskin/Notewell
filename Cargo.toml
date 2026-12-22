@@ -36,6 +36,9 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # Find and replace (`notewell-core/src/search.rs`); builds for wasm32.
 regex = "1"
+# .gitignore rules for the search across a folder (`notewell-core/src/folder_search/ignored.rs`):
+# only its `gitignore` matcher, which reads no files itself; builds for wasm32.
+ignore = "0.4"
 # The keyed 128-bit digest of a document's text for its unsaved-changes mark
 # (`notewell-core/src/text_digest.rs`); already in the tree under usvg.
 siphasher = "1"
