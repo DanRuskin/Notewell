@@ -27,10 +27,8 @@ use super::kit::{elide, fill_rect, text_left};
 use super::state::AppState;
 use crate::fonts::fa;
 use crate::language::Language;
-use crate::platform::DirEntry;
+use crate::platform::{DirEntry, HIDDEN_NAME};
 
-/// The one entry name the sidebar never lists.
-const HIDDEN_NAME: &str = ".git";
 /// Height of one tree row.
 pub const ROW_HEIGHT: f64 = 22.0;
 /// Height of the header above the tree: the tab strip's, so the header's bottom edge lines

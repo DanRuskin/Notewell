@@ -21,6 +21,8 @@
 //! - [`disk_watch`] — noticing a file changed or deleted under an open tab.
 //! - [`session`] — the workspace to JSON and back between runs.
 //! - [`search`] — find and replace over a text (case, whole word, regex), no widgets.
+//! - [`folder_search`] — finding in every file beneath a folder, on a thread or a piece per
+//!   frame, by git's ignore rules; no widgets.
 //! - [`snippets`] — VS Code-style user snippets: their files, matching a typed prefix, and
 //!   expanding a body (variables, tab stops) with the local date and time; no widgets.
 //! - [`samples`] — the web demo's sample folder (Notewell's own sources).
@@ -40,6 +42,7 @@ pub mod disk_watch;
 pub mod document;
 pub mod encoding;
 pub mod fingerprint;
+pub mod folder_search;
 pub mod fonts;
 pub mod highlight;
 pub mod image_format;

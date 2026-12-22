@@ -136,26 +136,52 @@ impl MatchIter<'_, '_> {
     pub fn pos(&self) -> usize {
         self.pos
     }
+
+    /// One try for the next match. A query that keeps turning ranges down (a whole word in a
+    /// run of letters, an empty match at every place) can make very many of them before the
+    /// next match, so a walk that must stop in time (`folder_search/scan.rs`) counts tries.
+    pub fn attempt(&mut self) -> Attempt {
+        let text = self.text;
+        if self.pos > text.len() {
+            return Attempt::End;
+        }
+        let Some(m) = self.re.find_at(text, self.pos) else {
+            self.pos = text.len() + 1;
+            return Attempt::End;
+        };
+        let range = m.range();
+        if !range.is_empty() && (!self.opts.whole_word || is_whole_word(text, &range)) {
+            self.pos = range.end;
+            return Attempt::Match(range);
+        }
+        self.pos = next_char_boundary(text, range.start);
+        Attempt::TurnedDown
+    }
+}
+
+/// What one [`MatchIter::attempt`] came to.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Attempt {
+    /// The next match.
+    Match(Range<usize>),
+    /// The regex matched where the options (or its being empty) rule the match out; the walk
+    /// goes on after it.
+    TurnedDown,
+    /// There are no more matches.
+    End,
 }
 
 impl Iterator for MatchIter<'_, '_> {
     type Item = Range<usize>;
 
     fn next(&mut self) -> Option<Range<usize>> {
-        let text = self.text;
-        while self.pos <= text.len() {
-            let Some(m) = self.re.find_at(text, self.pos) else {
-                self.pos = text.len() + 1;
-                return None;
-            };
-            let range = m.range();
-            if !range.is_empty() && (!self.opts.whole_word || is_whole_word(text, &range)) {
-                self.pos = range.end;
-                return Some(range);
+        loop {
+            match self.attempt() {
+                Attempt::Match(range) => return Some(range),
+                Attempt::TurnedDown => {}
+                Attempt::End => return None,
             }
-            self.pos = next_char_boundary(text, range.start);
         }
-        None
     }
 }
 

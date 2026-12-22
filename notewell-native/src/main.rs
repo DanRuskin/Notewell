@@ -21,6 +21,7 @@
 
 mod desktop;
 mod platform;
+mod search_files;
 mod snippet_files;
 
 use std::path::PathBuf;

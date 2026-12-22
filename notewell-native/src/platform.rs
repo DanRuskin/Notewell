@@ -14,7 +14,8 @@
 //! with `OpenOptions::create_new`, so the check and the creation are one step
 //! (`create_new_file`). The user's snippet files, their folder and the local time for the
 //! snippet date variables come from `snippet_files.rs`; the file manager and the default apps are
-//! started by `desktop.rs`.
+//! started by `desktop.rs`. A search across the folder reads the disk from its own thread through
+//! `search_files.rs`.
 //!
 //! A Markdown picture is read with [`Platform::read_picture`], stricter than `read_file`: the
 //! last path component must not be a link (`symlink_metadata`), since a link in a document's
@@ -34,10 +35,12 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use agg_gui_shell::winit::window::Window;
+use notewell_core::folder_search::SearchFiles;
 use notewell_core::platform::{lexical_normalize, not_a_regular_file, sort_entries, too_large};
 use notewell_core::snippets::LocalDateTime;
 use notewell_core::{DirEntry, FileStamp, Platform};
 
+use crate::search_files::DiskSearchFiles;
 use crate::{desktop, snippet_files};
 
 /// The desktop platform (see the module header).
@@ -139,13 +142,11 @@ impl Platform for NativePlatform {
     /// Windows' verbatim prefix so it compares equal to ordinary paths; the lexical absolute
     /// form otherwise (a file about to be created).
     fn canonical_path(&self, path: &Path) -> PathBuf {
-        match std::fs::canonicalize(path) {
-            Ok(real) => strip_verbatim(real),
-            Err(_) => {
-                let absolute = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
-                lexical_normalize(&absolute)
-            }
-        }
+        canonical_path(path)
+    }
+
+    fn search_files(&self) -> Option<Arc<dyn SearchFiles + Send + Sync>> {
+        Some(Arc::new(DiskSearchFiles))
     }
 
     fn list_dir(&self, path: &Path) -> io::Result<Vec<DirEntry>> {
@@ -240,6 +241,17 @@ impl Platform for NativePlatform {
 
     fn snippets_folder(&self) -> Option<PathBuf> {
         snippet_files::snippets_folder()
+    }
+}
+
+/// [`Platform::canonical_path`], also for the search's thread (`search_files.rs`).
+pub fn canonical_path(path: &Path) -> PathBuf {
+    match std::fs::canonicalize(path) {
+        Ok(real) => strip_verbatim(real),
+        Err(_) => {
+            let absolute = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
+            lexical_normalize(&absolute)
+        }
     }
 }
 
